@@ -1,0 +1,133 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.is_device !== true",
+        ".write": "auth != null && auth.uid === $uid && auth.token.is_device !== true && data.exists() && newData.child('username').val() === data.child('username').val() && newData.child('uid').val() === $uid && !newData.hasChild('role') && !newData.hasChild('password')",
+        ".validate": "newData.hasChildren(['uid', 'fullName', 'username', 'email']) && newData.child('uid').isString() && newData.child('fullName').isString() && newData.child('username').isString() && newData.child('email').isString() && !newData.hasChild('password') && !newData.hasChild('passwordHash')"
+      }
+    },
+
+    "usernames": {
+      ".read": false,
+      ".write": false,
+      "$username": {
+        ".read": false,
+        ".write": false
+      }
+    },
+
+    "pairing_codes": {
+      ".read": false,
+      ".write": false,
+      "$code_hash": {
+        ".read": false,
+        ".write": false
+      }
+    },
+
+    "user_devices": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.is_device !== true",
+        ".write": false
+      }
+    },
+
+    "devices": {
+      ".read": false,
+      ".write": false,
+      "$device_id": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.child('ownerUid').val() === auth.uid",
+        ".write": false,
+
+        "ownerUid": {
+          ".write": false,
+          ".validate": "newData.isString()"
+        },
+
+        "deviceModel": {
+          ".write": false,
+          ".validate": "newData.isString()"
+        },
+
+        "registeredAt": {
+          ".write": false,
+          ".validate": "newData.isString() || newData.isNumber()"
+        },
+
+        "metadata": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid && !newData.hasChild('ownerUid') && (!newData.hasChild('device_id') || newData.child('device_id').val() === $device_id)",
+          ".validate": "!newData.hasChild('ownerUid') && !newData.hasChild('device_secret')"
+        },
+
+        "status": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": "auth != null && auth.token.is_device === true && auth.token.device_id === $device_id",
+          ".validate": "newData.hasChildren(['state', 'last_seen']) && (newData.child('state').val() === 'online' || newData.child('state').val() === 'offline') && (newData.child('last_seen').isString() || newData.child('last_seen').isNumber())",
+          "state": { ".validate": "newData.isString()" },
+          "last_seen": { ".validate": "newData.isString() || newData.isNumber()" },
+          "ip_address": { ".validate": "newData.isString()" },
+          "local_ip": { ".validate": "newData.isString()" },
+          "rssi_dbm": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+
+        "telemetry": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": "auth != null && auth.token.is_device === true && auth.token.device_id === $device_id",
+          ".validate": "(newData.hasChild('timestamp') || newData.hasChild('received_at'))",
+          "voltage_v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2000" },
+          "current_a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500" },
+          "power_w": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000" },
+          "temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 100" },
+          "ambient_temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 100" },
+          "humidity": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "panel_temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 150" },
+          "battery_voltage": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200" },
+          "battery_current": { ".validate": "newData.isNumber() && newData.val() >= -500 && newData.val() <= 500" },
+          "battery_percentage": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "daily_energy": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
+          "status": { ".validate": "newData.isString()" },
+          "timestamp": { ".validate": "newData.isString() || newData.isNumber()" },
+          "received_at": { ".validate": "newData.isString() || newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "history": {
+      ".read": false,
+      ".write": false,
+      "$device_id": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && root.child('devices').child($device_id).child('ownerUid').val() === auth.uid",
+        ".indexOn": ["received_at"],
+        "$sample_id": {
+          ".write": "auth != null && auth.token.is_device === true && auth.token.device_id === $device_id",
+          ".validate": "newData.hasChild('received_at') && (!newData.hasChild('voltage_v') || (newData.child('voltage_v').isNumber() && newData.child('voltage_v').val() >= 0)) && (!newData.hasChild('current_a') || (newData.child('current_a').isNumber() && newData.child('current_a').val() >= 0)) && (!newData.hasChild('power_w') || (newData.child('power_w').isNumber() && newData.child('power_w').val() >= 0)) && (!newData.hasChild('temperature') || (newData.child('temperature').isNumber() && newData.child('temperature').val() >= -50 && newData.child('temperature').val() <= 100)) && (!newData.hasChild('humidity') || (newData.child('humidity').isNumber() && newData.child('humidity').val() >= 0 && newData.child('humidity').val() <= 100))"
+        }
+      }
+    },
+
+    "solar_system": {
+      "live_data": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true",
+        ".write": "auth != null && auth.token.is_device === true",
+        ".validate": "(!newData.hasChild('voltage_v') || (newData.child('voltage_v').isNumber() && newData.child('voltage_v').val() >= 0)) && (!newData.hasChild('current_a') || (newData.child('current_a').isNumber() && newData.child('current_a').val() >= 0)) && (!newData.hasChild('power_w') || (newData.child('power_w').isNumber() && newData.child('power_w').val() >= 0)) && (!newData.hasChild('status') || newData.child('status').isString())"
+      }
+    },
+
+    "device_acl": {
+      ".read": false,
+      ".write": false
+    },
+
+    "ownership_audit": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

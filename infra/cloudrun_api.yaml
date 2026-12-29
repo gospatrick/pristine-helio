@@ -1,0 +1,58 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: pristine-helio-api
+  labels:
+    cloud.googleapis.com/location: us-central1
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "20"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 60
+      serviceAccountName: pristine-helio-api-sa@YOUR_PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: gcr.io/YOUR_PROJECT_ID/pristine-helio-backend:latest
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: ENVIRONMENT
+              value: "production"
+            - name: GCP_PROJECT_ID
+              value: "YOUR_PROJECT_ID"
+            - name: FIREBASE_PROJECT_ID
+              value: "YOUR_PROJECT_ID"
+            - name: FIREBASE_DATABASE_URL
+              value: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com"
+            - name: PUBSUB_TELEMETRY_TOPIC
+              value: "pristine-telemetry-v1"
+            - name: PUBSUB_DLQ_TOPIC
+              value: "pristine-telemetry-v1-dlq"
+            - name: BIGQUERY_DATASET
+              value: "pristine_helio"
+            - name: BIGQUERY_TABLE
+              value: "sensor_telemetry"
+            - name: REQUIRE_APP_CHECK
+              value: "true"
+            - name: REQUIRE_EMAIL_VERIFIED
+              value: "true"
+            - name: INGEST_HMAC_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: pristine-helio-ingest-hmac-pepper
+                  key: latest
+          resources:
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30

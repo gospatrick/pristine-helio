@@ -1,0 +1,79 @@
+{
+  "note": "PROPOSED REVIEWABLE DIFF against firebase/database.rules.json — not auto-deployed. Adds seq, schema_version, and source validation under /devices/$device_id/telemetry so Cloud Run worker writes validate cleanly.",
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.is_device !== true",
+        ".write": "auth != null && auth.uid === $uid && auth.token.is_device !== true && data.exists() && newData.child('username').val() === data.child('username').val() && newData.child('uid').val() === $uid && !newData.hasChild('role') && !newData.hasChild('password')",
+        ".validate": "newData.hasChildren(['uid', 'fullName', 'username', 'email']) && newData.child('uid').isString() && newData.child('fullName').isString() && newData.child('username').isString() && newData.child('email').isString() && !newData.hasChild('password') && !newData.hasChild('passwordHash')"
+      }
+    },
+
+    "usernames": { ".read": false, ".write": false },
+    "pairing_codes": { ".read": false, ".write": false },
+
+    "user_devices": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.is_device !== true",
+        ".write": false
+      }
+    },
+
+    "devices": {
+      ".read": false,
+      ".write": false,
+      "$device_id": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.child('ownerUid').val() === auth.uid",
+        ".write": false,
+        "ownerUid": { ".write": false, ".validate": "newData.isString()" },
+        "deviceModel": { ".write": false, ".validate": "newData.isString()" },
+        "registeredAt": { ".write": false, ".validate": "newData.isString() || newData.isNumber()" },
+        "metadata": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": false,
+          ".validate": "!newData.hasChild('ownerUid') && !newData.hasChild('device_secret')"
+        },
+        "status": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": false,
+          "state": { ".validate": "newData.isString()" },
+          "online": { ".validate": "newData.isBoolean()" },
+          "last_seen": { ".validate": "newData.isString() || newData.isNumber()" },
+          "rssi_dbm": { ".validate": "newData.isNumber() && newData.val() >= -120 && newData.val() <= 0" },
+          "updated_at": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+        "telemetry": {
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.is_device !== true && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": false,
+          ".validate": "(newData.hasChild('timestamp') || newData.hasChild('received_at'))",
+          "seq": { ".validate": "newData.isNumber() && newData.val() >= 1" },
+          "schema_version": { ".validate": "newData.isString()" },
+          "source": { ".validate": "newData.isString()" },
+          "rssi_dbm": { ".validate": "newData.isNumber() && newData.val() >= -120 && newData.val() <= 0" },
+          "voltage_v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2000" },
+          "current_a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500" },
+          "power_w": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000" },
+          "temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 100" },
+          "ambient_temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 100" },
+          "humidity": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "panel_temperature": { ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 150" },
+          "battery_voltage": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200" },
+          "battery_current": { ".validate": "newData.isNumber() && newData.val() >= -500 && newData.val() <= 500" },
+          "battery_percentage": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+          "daily_energy": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
+          "status": { ".validate": "newData.isString()" },
+          "timestamp": { ".validate": "newData.isString() || newData.isNumber()" },
+          "received_at": { ".validate": "newData.isString() || newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "device_acl": { ".read": false, ".write": false },
+    "ownership_audit": { ".read": false, ".write": false }
+  }
+}

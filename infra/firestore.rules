@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Strict deny-by-default baseline
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedCustomer() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.is_device != true;
+    }
+
+    // Customers may read and safely update non-privileged fields of their own profile.
+    match /customers/{uid} {
+      allow read: if request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.is_device != true;
+
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.is_device != true
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.role == resource.data.role;
+
+      allow create, delete: if false; // Reserved atomically via Cloud Run API
+    }
+
+    // Verified customers may read ONLY devices assigned to their UID.
+    // Ownership, pairing, credentials, and ingest state remain backend-only.
+    match /devices/{deviceId} {
+      allow read: if isVerifiedCustomer()
+        && resource.data.owner_uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Strictly server-side collections (Cloud Run Service Account only)
+    match /usernames/{usernameLower} { allow read, write: if false; }
+    match /device_credentials/{deviceId} { allow read, write: if false; }
+    match /pairing_codes/{codeHash} { allow read, write: if false; }
+    match /device_ingest_state/{docPath=**} { allow read, write: if false; }
+    match /ownership_audit/{eventId} { allow read, write: if false; }
+    match /system/{docPath=**} { allow read, write: if false; }
+  }
+}
