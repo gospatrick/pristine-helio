@@ -412,14 +412,14 @@ class _FakeTrustedBackend implements CustomerAuthService {
   Future<void> signOut() async {}
 }
 
-/// Evaluates the actual `g:\pristine_helio\firebase\database.rules.json` file
+/// Evaluates the actual `firebase/database.rules.json` file
 /// for ownership, device isolation, and privilege separation invariants.
 class _DatabaseRulesVerifier {
   final Map<String, dynamic> rulesRoot;
   _DatabaseRulesVerifier(this.rulesRoot);
 
   factory _DatabaseRulesVerifier.loadFromDisk() {
-    final raw = File(r'g:\pristine_helio\firebase\database.rules.json')
+    final raw = File('firebase/database.rules.json')
         .readAsStringSync();
     final parsed = jsonDecode(raw) as Map<String, dynamic>;
     return _DatabaseRulesVerifier(parsed['rules'] as Map<String, dynamic>);

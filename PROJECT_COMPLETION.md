@@ -53,7 +53,7 @@
 
 ## 2. Modified & Added Files
 
-### Modified Tracked Files (20)
+### Modified Tracked Files (21)
 - `lib/models/sensor_reading.dart`
 - `lib/providers/esp32_provider.dart`
 - `lib/screens/analytics_screen.dart`
@@ -74,6 +74,7 @@
 - `lib/widgets/solar_performance_section.dart`
 - `lib/widgets/voltage_performance_chart.dart`
 - `lib/widgets/weather_monitoring_section.dart`
+- `test/security_auth_ownership_test.dart`
 
 ### New Files (14)
 - `.github/workflows/android-ci.yml`
