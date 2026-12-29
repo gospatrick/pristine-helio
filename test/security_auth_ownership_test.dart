@@ -650,7 +650,10 @@ void main() {
         child: const PristineHelioApp(),
       ),
     );
-    await _pumpAnim(tester);
+    // Advance past the 2400ms animated solar splash sequence + 420ms fade-out.
+    for (var i = 0; i < 32; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     // Login screen shown initially
     expect(find.byKey(const Key('login_submit_button')), findsOneWidget);

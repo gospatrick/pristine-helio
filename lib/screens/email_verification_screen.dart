@@ -46,7 +46,7 @@ class EmailVerificationScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'We sent a Firebase verification link to $email. Open the link in your inbox, then tap Continue below to access your Pristine Helio solar dashboard.',
+                      'We sent a Firebase verification link to $email. Open the link in your inbox, then tap Continue below to access your Pristine solar dashboard.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 13,

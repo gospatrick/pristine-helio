@@ -20,6 +20,7 @@ import 'package:pristine_helio/providers/dashboard_config_provider.dart';
 import 'package:pristine_helio/providers/esp32_provider.dart';
 import 'package:pristine_helio/providers/settings_provider.dart';
 import 'package:pristine_helio/screens/analytics_screen.dart';
+import 'package:pristine_helio/screens/customer_login_screen.dart';
 import 'package:pristine_helio/services/cleaning_services_repository.dart';
 import 'package:pristine_helio/services/esp32_service.dart';
 import 'package:pristine_helio/services/firebase_realtime_service.dart';
@@ -126,6 +127,11 @@ Future<void> _pumpAnimated(
   }
 }
 
+Future<void> _pumpPastSplash(WidgetTester tester) async {
+  // Completes the 2400ms animated solar splash sequence + 420ms fade-out.
+  await _pumpAnimated(tester, const Duration(milliseconds: 3000));
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -146,9 +152,9 @@ void main() {
     'Overview, Readings, Profile, and Services 4-tab navigation renders offline/unavailable states cleanly with zero demo data',
     (WidgetTester tester) async {
       await tester.pumpWidget(_testApp());
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
-      expect(find.text('Pristine Helio'), findsOneWidget);
+      expect(find.text('Pristine'), findsOneWidget);
       expect(find.byKey(const Key('header_date_time')), findsOneWidget);
       expect(find.byKey(const Key('cleaning_status_card')), findsOneWidget);
       expect(find.text('INSUFFICIENT DATA'), findsOneWidget);
@@ -227,7 +233,7 @@ void main() {
     'Profile tab opens directly and site Profile edits persist',
     (WidgetTester tester) async {
       await tester.pumpWidget(_testApp());
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       await tester.tap(find.descendant(of: navBar, matching: find.text('Profile')));
@@ -257,7 +263,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(_testApp());
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       expect(navBar, findsOneWidget);
@@ -480,7 +486,7 @@ void main() {
           pollInterval: const Duration(seconds: 4),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
 
@@ -603,7 +609,7 @@ void main() {
           pollInterval: const Duration(seconds: 60),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navRail = find.byKey(const Key('pristine_nav_rail'));
       expect(navRail, findsOneWidget);
@@ -627,21 +633,62 @@ void main() {
   );
 
   testWidgets(
-    'Product branding presents Pristine Helio startup screen, header menu Settings, privacy notice, and zero Flutter/debug strings',
+    'Product branding presents Pristine animated solar splash screen, header menu Settings, privacy notice, and zero Flutter/debug strings',
     (WidgetTester tester) async {
+      double titleOpacity() {
+        final title = find.byKey(const Key('splash_brand_title'));
+        final opacity = find.ancestor(of: title, matching: find.byType(Opacity)).first;
+        return tester.widget<Opacity>(opacity).opacity;
+      }
+
+      double subtitleOpacity() {
+        final sub = find.byKey(const Key('splash_brand_subtitle'));
+        final opacity = find.ancestor(of: sub, matching: find.byType(Opacity)).first;
+        return tester.widget<Opacity>(opacity).opacity;
+      }
+
+      double loaderOpacity() {
+        final loader = find.byKey(const Key('splash_loading_indicator'));
+        final opacity = find.ancestor(of: loader, matching: find.byType(Opacity)).first;
+        return tester.widget<Opacity>(opacity).opacity;
+      }
+
       await tester.pumpWidget(_testApp());
 
-      // Startup brand gate is visible immediately on launch
-      expect(find.text('Solar Monitoring & Maintenance'), findsOneWidget);
-      expect(find.byType(PristineBrandMark), findsWidgets);
+      // t = 0ms: splash visible, solar illustration mounted, branding hidden before panel completes
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(find.byKey(const Key('solar_splash_illustration')), findsOneWidget);
+      expect(titleOpacity(), 0.0);
+      expect(subtitleOpacity(), 0.0);
+      expect(loaderOpacity(), 0.0);
 
-      // Transitions smoothly into the main workspace
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Pristine Helio'), findsOneWidget);
+      // t = 300ms: sun stage active, panel/cells still building, branding hidden
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(titleOpacity(), 0.0);
+
+      // t = 1200ms: staggered photovoltaic cells stage active, branding still hidden
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(titleOpacity(), 0.0);
+
+      // t = 2400ms: panel complete, Pristine title, subtitle, and loading bar visible
+      await tester.pump(const Duration(milliseconds: 1200));
+      expect(titleOpacity(), closeTo(1.0, 0.01));
+      expect(subtitleOpacity(), closeTo(1.0, 0.01));
+      expect(loaderOpacity(), closeTo(1.0, 0.01));
+      expect(find.byKey(const Key('splash_brand_title')), findsOneWidget);
+      expect(find.text('Solar Monitoring & Maintenance'), findsOneWidget);
+
+      // Fade completes (+500ms) and splash unmounts cleanly to reveal main workspace
+      await _pumpAnimated(tester, const Duration(milliseconds: 550));
+      expect(find.byKey(const Key('startup_solar_splash')), findsNothing);
+      expect(find.byType(PristineBrandMark), findsWidgets);
+      expect(find.text('Pristine'), findsOneWidget);
 
       final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(materialApp.debugShowCheckedModeBanner, isFalse);
-      expect(materialApp.title, 'Pristine Helio');
+      expect(materialApp.title, 'Pristine');
 
       // Open Settings via minimal header account menu
       await tester.tap(find.byKey(const Key('header_account_menu')));
@@ -667,6 +714,41 @@ void main() {
   );
 
   testWidgets(
+    'Animated solar splash screen renders responsively on desktop, mobile, and respects auth gate',
+    (WidgetTester tester) async {
+      // Desktop viewport (1280x800)
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        AppProviders(
+          esp32Transport: _FakeEsp32Transport(),
+          autoLoadAuth: true,
+          child: const PristineHelioApp(requireAuthGate: true),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Mobile viewport (390x844) while splash is mid-animation
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // After animation + auth initialization completes, CustomerLoginScreen is shown (auth not bypassed)
+      await _pumpPastSplash(tester);
+      expect(find.byKey(const Key('startup_solar_splash')), findsNothing);
+      expect(find.byType(CustomerLoginScreen), findsOneWidget);
+      expect(find.text('Pristine'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Devices screen Test Connection button performs diagnostic and shows result dialog',
     (WidgetTester tester) async {
       final transport = _FakeEsp32Transport()
@@ -677,7 +759,7 @@ void main() {
         );
 
       await tester.pumpWidget(_testApp(transport: transport));
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       // Navigate to Devices screen via Profile
       final navBar = find.byKey(const Key('pristine_nav_bar'));
@@ -844,7 +926,7 @@ void main() {
       );
 
       await tester.pumpWidget(_testApp(transport: transport));
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       // Navigate to Devices screen via Profile
       final navBar = find.byKey(const Key('pristine_nav_bar'));
@@ -1047,7 +1129,7 @@ void main() {
     'FirebaseAuthScreen configures Firebase Realtime Database, displays /devices/SOLAR_001 paths, and preserves Local HTTP fallback',
     (WidgetTester tester) async {
       await tester.pumpWidget(_testApp());
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       await tester.tap(find.descendant(of: navBar, matching: find.text('Profile')));
@@ -1095,7 +1177,7 @@ void main() {
     'Firebase Realtime Database /solar_system/live_data stream maps voltage_v (V), current_a (A), power_w (W), and status to Readings cards and handles nulls/errors safely',
     (WidgetTester tester) async {
       await tester.pumpWidget(_testApp());
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       await tester.tap(find.descendant(of: navBar, matching: find.text('Readings')));
@@ -1189,7 +1271,7 @@ void main() {
       );
 
       await tester.pumpWidget(_testApp(transport: transport));
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       await tester.tap(find.descendant(of: navBar, matching: find.text('Profile')));
@@ -1429,7 +1511,7 @@ void main() {
         );
 
       await tester.pumpWidget(_testApp(transport: transport));
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final ctx = tester.element(find.byKey(const Key('cleaning_status_card')));
       final esp32 = ctx.read<Esp32Provider>();
@@ -1749,7 +1831,7 @@ void main() {
           cleaningServicesRepository: repo,
         ),
       );
-      await tester.pump(const Duration(milliseconds: 200));
+      await _pumpPastSplash(tester);
 
       final ctx = tester.element(find.byKey(const Key('cleaning_status_card')));
       final esp32 = ctx.read<Esp32Provider>();

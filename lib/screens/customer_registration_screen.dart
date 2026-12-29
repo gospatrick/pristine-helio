@@ -106,7 +106,7 @@ class _CustomerRegistrationScreenState
                   const Center(child: PristineBrandMark(size: 52)),
                   const SizedBox(height: 12),
                   const Text(
-                    'Create Pristine Helio Account',
+                    'Create Pristine Account',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 18,

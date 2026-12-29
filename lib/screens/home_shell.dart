@@ -205,7 +205,7 @@ class _HomeShellState extends State<HomeShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text(
-                        'Pristine Helio',
+                        'Pristine',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 16,

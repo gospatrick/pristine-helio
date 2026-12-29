@@ -167,7 +167,7 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
                   const Center(child: PristineBrandMark(size: 68)),
                   const SizedBox(height: 14),
                   const Text(
-                    'Pristine Helio',
+                    'Pristine',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 24,

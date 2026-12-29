@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Pristine Helio" "\0"
-            VALUE "FileDescription", "Pristine Helio - Solar Monitoring System" "\0"
+            VALUE "CompanyName", "Pristine" "\0"
+            VALUE "FileDescription", "Pristine - Solar Monitoring System" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pristine_helio" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Pristine Helio. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Pristine. All rights reserved." "\0"
             VALUE "OriginalFilename", "pristine_helio.exe" "\0"
-            VALUE "ProductName", "Pristine Helio" "\0"
+            VALUE "ProductName", "Pristine" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

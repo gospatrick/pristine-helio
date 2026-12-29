@@ -55,7 +55,7 @@ class SettingsScreen extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Privacy & Security'),
         content: const Text(
-          'Pristine Helio isolates device telemetry and ownership strictly per verified customer UID.\n\n'
+          'Pristine isolates device telemetry and ownership strictly per verified customer UID.\n\n'
           'Cloud synchronization uses Firebase Authentication and authenticated ingestion endpoints, while local field diagnostics connect only to your configured Wi-Fi ESP32 profile.',
           style: TextStyle(
             fontSize: 13,
@@ -289,7 +289,7 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.lock_outline_rounded,
                 color: AppTheme.deepBurgundy,
                 title: 'Privacy & Data Ownership Policy',
-                subtitle: '© 2026 Pristine Helio · Review security architecture',
+                subtitle: '© 2026 Pristine · Review security architecture',
                 onTap: () => _showPrivacyDialog(context),
               ),
             ),
@@ -306,7 +306,7 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.solar_power_rounded,
                   color: AppTheme.deepBurgundy,
                   label: 'Product',
-                  value: 'Pristine Helio',
+                  value: 'Pristine',
                 ),
                 _InfoItem(
                   icon: Icons.verified_rounded,
