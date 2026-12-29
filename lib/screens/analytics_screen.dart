@@ -11,6 +11,7 @@ import '../models/weekly_metric.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/chart_card.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/section_header.dart';
 import '../widgets/telemetry_trend_chart.dart';
 
@@ -157,13 +158,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Analytics',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textPrimary,
-            ),
+          if (esp32.isDemoMode) const DemoDataBanner(),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Analytics',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              DataSourceTag(isSimulated: esp32.isDemoMode),
+            ],
           ),
           const SizedBox(height: 4),
           const Text(
@@ -322,10 +332,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             lineColor: AppTheme.accentBlue,
             readings: filteredHistory,
             showSubDayDates: showDates,
-            valueExtractor: (r) => r.panelVoltage,
+            valueExtractor: (r) =>
+                r.hasUnverifiedElectricalUnits ? null : r.panelVoltage,
             emptyTitle: 'No voltage history recorded',
-            emptyDetail:
-                'Voltage history populates once timestamped solar voltage sensor samples are recorded.',
+            emptyDetail: filteredHistory.any((r) => r.hasUnverifiedElectricalUnits)
+                ? 'INA226 unit verification is pending; unverified readings are withheld from scaled V charts.'
+                : 'Voltage history populates once timestamped solar voltage sensor samples are recorded.',
           ),
           const SizedBox(height: 12),
           TelemetryTrendChart(
@@ -334,10 +346,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             lineColor: AppTheme.accentPurple,
             readings: filteredHistory,
             showSubDayDates: showDates,
-            valueExtractor: (r) => r.panelCurrent,
+            valueExtractor: (r) =>
+                r.hasUnverifiedElectricalUnits ? null : r.panelCurrent,
             emptyTitle: 'No current history recorded',
-            emptyDetail:
-                'Current history populates once timestamped solar current sensor samples are recorded.',
+            emptyDetail: filteredHistory.any((r) => r.hasUnverifiedElectricalUnits)
+                ? 'INA226 unit verification is pending; unverified readings are withheld from scaled A charts.'
+                : 'Current history populates once timestamped solar current sensor samples are recorded.',
           ),
           const SizedBox(height: 12),
           TelemetryTrendChart(
@@ -688,17 +702,25 @@ class _ReadingLogRow extends StatelessWidget {
       children: [
         const Icon(Icons.schedule_rounded, size: 14, color: AppTheme.textSecond),
         const SizedBox(width: 8),
-        Text(
-          stamp,
-          style: const TextStyle(fontSize: 12, color: AppTheme.textSecond),
-        ),
-        const Spacer(),
-        Text(
-          '$temp · $hum',
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textPrimary,
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Text(
+                stamp,
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSecond),
+              ),
+              Text(
+                '$temp · $hum',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ],
           ),
         ),
       ],

@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
 import '../models/esp32_device.dart';
 import '../models/firebase_config.dart';
 import '../models/sensor_reading.dart';
+import 'platform_http.dart';
 
 /// Exception thrown by [CustomerAuthService] with mapped, non-sensitive error details.
 class CustomerAuthException implements Exception {
@@ -180,21 +180,21 @@ class HttpCustomerAuthService implements CustomerAuthService {
     String? bearerToken,
     String? appCheckToken,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
     try {
-      final req = await client.postUrl(uri).timeout(const Duration(seconds: 8));
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      if (bearerToken != null && bearerToken.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerToken');
-      }
-      if (appCheckToken != null && appCheckToken.trim().isNotEmpty) {
-        req.headers.set('X-Firebase-AppCheck', appCheckToken.trim());
-      }
-      req.write(jsonEncode(payload));
-      final resp = await req.close().timeout(const Duration(seconds: 8));
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 8));
+      final resp = await performPlatformHttp(
+        method: 'POST',
+        uri: uri,
+        headers: {
+          'Content-Type': 'application/json',
+          if (bearerToken != null && bearerToken.isNotEmpty)
+            'Authorization': 'Bearer $bearerToken',
+          if (appCheckToken != null && appCheckToken.trim().isNotEmpty)
+            'X-Firebase-AppCheck': appCheckToken.trim(),
+        },
+        body: jsonEncode(payload),
+        timeout: const Duration(seconds: 8),
+      );
+      final body = resp.body;
       final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -215,8 +215,6 @@ class HttpCustomerAuthService implements CustomerAuthService {
         'network-error',
         'Network error communicating with Firebase services: $e',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -225,20 +223,20 @@ class HttpCustomerAuthService implements CustomerAuthService {
     String? bearerToken,
     String? appCheckToken,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      if (bearerToken != null && bearerToken.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerToken');
-      }
-      if (appCheckToken != null && appCheckToken.trim().isNotEmpty) {
-        req.headers.set('X-Firebase-AppCheck', appCheckToken.trim());
-      }
-      final resp = await req.close().timeout(const Duration(seconds: 8));
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 8));
+      final resp = await performPlatformHttp(
+        method: 'GET',
+        uri: uri,
+        headers: {
+          'Accept': 'application/json',
+          if (bearerToken != null && bearerToken.isNotEmpty)
+            'Authorization': 'Bearer $bearerToken',
+          if (appCheckToken != null && appCheckToken.trim().isNotEmpty)
+            'X-Firebase-AppCheck': appCheckToken.trim(),
+        },
+        timeout: const Duration(seconds: 8),
+      );
+      final body = resp.body;
       final decoded = body.isEmpty ? <String, dynamic>{} : jsonDecode(body);
 
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -258,34 +256,30 @@ class HttpCustomerAuthService implements CustomerAuthService {
         'network-error',
         'Network error communicating with Cloud Run services: $e',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 
   Future<dynamic> _getRtdbJson(Uri uri) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final resp = await req.close().timeout(const Duration(seconds: 8));
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 8));
-      if (resp.statusCode == HttpStatus.unauthorized ||
-          resp.statusCode == HttpStatus.forbidden) {
+      final resp = await performPlatformHttp(
+        method: 'GET',
+        uri: uri,
+        headers: const {'Accept': 'application/json'},
+        timeout: const Duration(seconds: 8),
+      );
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
         throw const CustomerAuthException(
           'PERMISSION_DENIED',
           'Permission denied reading authorized Firebase records.',
         );
       }
-      if (resp.statusCode != HttpStatus.ok) {
+      if (resp.statusCode != 200) {
         throw CustomerAuthException(
           'HTTP_${resp.statusCode}',
           'Firebase Realtime Database returned HTTP ${resp.statusCode}.',
         );
       }
-      return jsonDecode(body);
+      return jsonDecode(resp.body);
     } on CustomerAuthException {
       rethrow;
     } catch (e) {
@@ -293,8 +287,6 @@ class HttpCustomerAuthService implements CustomerAuthService {
         'network-error',
         'Unable to reach Firebase Realtime Database: $e',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 

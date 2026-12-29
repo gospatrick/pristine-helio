@@ -1,0 +1,52 @@
+name: Pristine Android APK CI
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "pristine-android-ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  verify-and-build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run automated tests
+        run: flutter test --reporter expanded
+
+      - name: Build Android APK (debug-signed testing build)
+        run: flutter build apk --release
+
+      - name: Upload Android APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pristine-android-testing-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

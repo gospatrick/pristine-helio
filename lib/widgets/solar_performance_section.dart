@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../models/sensor_reading.dart';
+import 'data_source_widgets.dart';
 import 'status_chip.dart';
 
 /// SolarPerformanceSection — ONE unified Solar Electrical Performance / Solar
@@ -13,6 +14,7 @@ class SolarPerformanceSection extends StatelessWidget {
   final bool isConnected;
   final bool isStale;
   final bool isFreshnessUnverified;
+  final bool isSimulated;
   final DateTime? lastUpdated;
 
   const SolarPerformanceSection({
@@ -22,6 +24,7 @@ class SolarPerformanceSection extends StatelessWidget {
     required this.isConnected,
     this.isStale = false,
     this.isFreshnessUnverified = false,
+    this.isSimulated = false,
     this.lastUpdated,
   });
 
@@ -68,7 +71,10 @@ class SolarPerformanceSection extends StatelessWidget {
         (unverifiedElectrical && rawPower != null);
     final String badgeLabel;
     final StatusType badgeType;
-    if (isFreshnessUnverified) {
+    if (isSimulated) {
+      badgeLabel = 'Simulated';
+      badgeType = StatusType.warning;
+    } else if (isFreshnessUnverified) {
       badgeLabel = 'Unverified';
       badgeType = StatusType.warning;
     } else if (!isConnected) {
@@ -92,15 +98,17 @@ class SolarPerformanceSection extends StatelessWidget {
             ? (performanceFraction * 100).round()
             : null;
 
-    final sensorStatusText = isFreshnessUnverified
-        ? 'Data available — freshness unverified'
-        : (!isConnected
-            ? 'Electrical Sensors Offline'
-            : (isStale
-                ? 'Stale Heartbeat'
-                : (hasElectricalSensor
-                    ? 'Electrical Feed Active'
-                    : 'No Voltage / Current Sensor')));
+    final sensorStatusText = isSimulated
+        ? 'Simulated Electrical Telemetry'
+        : (isFreshnessUnverified
+            ? 'Data available — freshness unverified'
+            : (!isConnected
+                ? 'Electrical Sensors Offline'
+                : (isStale
+                    ? 'Stale Heartbeat'
+                    : (hasElectricalSensor
+                        ? 'Electrical Feed Active'
+                        : 'No Voltage / Current Sensor'))));
 
     return Container(
       key: const Key('solar_efficiency_card'),
@@ -154,11 +162,13 @@ class SolarPerformanceSection extends StatelessWidget {
                             color: AppTheme.textPrimary,
                           ),
                         ),
-                        const Text(
-                          'Solar Panel Electrical Sensors',
+                        Text(
+                          isSimulated
+                              ? 'Simulated Solar Panel Output'
+                              : 'Solar Panel Electrical Sensors',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                             color: AppTheme.textSecond,
@@ -171,7 +181,9 @@ class SolarPerformanceSection extends StatelessWidget {
                   StatusChip(label: badgeLabel, type: badgeType),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
+              DataSourceTag(isSimulated: isSimulated),
+              const SizedBox(height: 12),
 
               // Unified 3-metric electrical readout box (V + A + P=V*I)
               Container(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/units.dart';
 import '../models/sensor_reading.dart';
+import 'data_source_widgets.dart';
 import 'status_chip.dart';
 
 /// WeatherMonitoringSection — ONE unified Weather Monitoring card displaying
@@ -16,6 +17,7 @@ class WeatherMonitoringSection extends StatelessWidget {
   final bool isConnected;
   final bool isStale;
   final bool isFreshnessUnverified;
+  final bool isSimulated;
   final String? sensorSourceLabel;
   final DateTime? lastUpdated;
 
@@ -26,6 +28,7 @@ class WeatherMonitoringSection extends StatelessWidget {
     required this.isConnected,
     this.isStale = false,
     this.isFreshnessUnverified = false,
+    this.isSimulated = false,
     this.sensorSourceLabel,
     this.lastUpdated,
   });
@@ -61,7 +64,10 @@ class WeatherMonitoringSection extends StatelessWidget {
     final hasEnvSensor = tempC != null || hum != null;
     final String badgeLabel;
     final StatusType badgeType;
-    if (isFreshnessUnverified) {
+    if (isSimulated) {
+      badgeLabel = 'Simulated';
+      badgeType = StatusType.warning;
+    } else if (isFreshnessUnverified) {
       badgeLabel = 'Unverified';
       badgeType = StatusType.warning;
     } else if (!isConnected) {
@@ -76,21 +82,25 @@ class WeatherMonitoringSection extends StatelessWidget {
     }
 
     final resolvedSourceLabel = sensorSourceLabel ??
-        ((reading?.hasUnverifiedElectricalUnits ?? false)
-            ? 'ESP32 SHT31 Sensor'
-            : 'ESP32 DHT11 Sensor');
+        (isSimulated
+            ? 'Simulated Weather Feed'
+            : ((reading?.hasUnverifiedElectricalUnits ?? false)
+                ? 'ESP32 SHT31 Sensor'
+                : 'ESP32 DHT11 Sensor'));
 
-    final sensorStatusText = isFreshnessUnverified
-        ? 'Data available — freshness unverified'
-        : (!isConnected
-            ? 'Sensor Disconnected'
-            : (isStale
-                ? 'Stale Heartbeat'
-                : (hasEnvSensor
-                    ? (resolvedSourceLabel.contains('SHT31')
-                        ? 'SHT31 Active'
-                        : 'DHT11 Active')
-                    : 'No Env Sensor Data')));
+    final sensorStatusText = isSimulated
+        ? 'Simulated Ambient Telemetry'
+        : (isFreshnessUnverified
+            ? 'Data available — freshness unverified'
+            : (!isConnected
+                ? 'Sensor Disconnected'
+                : (isStale
+                    ? 'Stale Heartbeat'
+                    : (hasEnvSensor
+                        ? (resolvedSourceLabel.contains('SHT31')
+                            ? 'SHT31 Active'
+                            : 'DHT11 Active')
+                        : 'No Env Sensor Data'))));
 
     return Container(
       key: const Key('weather_monitoring_card'),
@@ -157,7 +167,9 @@ class WeatherMonitoringSection extends StatelessWidget {
                   StatusChip(label: badgeLabel, type: badgeType),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
+              DataSourceTag(isSimulated: isSimulated),
+              const SizedBox(height: 12),
 
               // Unified side-by-side Temperature + Humidity container
               Container(

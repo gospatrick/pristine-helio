@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import '../models/cleaning_service_provider.dart';
 import '../models/firebase_config.dart';
+import 'platform_http.dart';
 
 /// Repository abstraction for retrieving verified cleaning providers and
 /// dispatching customer quote requests to Firebase or a backend API without
@@ -23,9 +23,6 @@ abstract class CleaningServicesRepository {
 }
 
 class FirebaseCleaningServicesRepository implements CleaningServicesRepository {
-  final HttpClient _httpClient = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 8);
-
   Uri? _providersUri(FirebaseProjectConfig config, {String? idToken}) {
     final backendBase = config.normalizedFunctionsBaseUrl;
     if (backendBase.isNotEmpty) {
@@ -66,22 +63,23 @@ class FirebaseCleaningServicesRepository implements CleaningServicesRepository {
     final uri = _providersUri(config, idToken: idToken);
     if (uri == null) return const [];
 
-    final req = await _httpClient.getUrl(uri);
-    req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    if (idToken != null && idToken.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
-    }
-
-    final res = await req.close().timeout(const Duration(seconds: 8));
-    final body = await utf8.decodeStream(res);
+    final res = await performPlatformHttp(
+      method: 'GET',
+      uri: uri,
+      headers: {
+        'Accept': 'application/json',
+        if (idToken != null && idToken.isNotEmpty)
+          'Authorization': 'Bearer $idToken',
+      },
+      timeout: const Duration(seconds: 8),
+    );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw HttpException(
+      throw PlatformHttpException(
         'Failed to load cleaning providers (HTTP ${res.statusCode})',
-        uri: uri,
       );
     }
 
-    final trimmed = body.trim();
+    final trimmed = res.body.trim();
     if (trimmed.isEmpty || trimmed == 'null') return const [];
     final decoded = jsonDecode(trimmed);
 
@@ -131,17 +129,17 @@ class FirebaseCleaningServicesRepository implements CleaningServicesRepository {
     }
 
     final usePut = uri.path.endsWith('.json');
-    final req = usePut
-        ? await _httpClient.putUrl(uri)
-        : await _httpClient.postUrl(uri);
-    req.headers.contentType = ContentType.json;
-    if (idToken != null && idToken.isNotEmpty) {
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
-    }
-    req.write(jsonEncode(request.toJson()));
-
-    final res = await req.close().timeout(const Duration(seconds: 8));
-    await utf8.decodeStream(res);
+    final res = await performPlatformHttp(
+      method: usePut ? 'PUT' : 'POST',
+      uri: uri,
+      headers: {
+        'Content-Type': 'application/json',
+        if (idToken != null && idToken.isNotEmpty)
+          'Authorization': 'Bearer $idToken',
+      },
+      body: jsonEncode(request.toJson()),
+      timeout: const Duration(seconds: 8),
+    );
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return ServiceQuoteStatus.submittedToBackend;
     }
@@ -149,7 +147,5 @@ class FirebaseCleaningServicesRepository implements CleaningServicesRepository {
   }
 
   @override
-  void close() {
-    _httpClient.close(force: true);
-  }
+  void close() {}
 }

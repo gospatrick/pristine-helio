@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../models/esp32_device.dart';
 import '../models/firebase_config.dart';
 import '../models/sensor_reading.dart';
+import 'platform_http.dart';
 import 'solar_monitoring_adapter.dart';
 
 /// Real-time device snapshot or delta received from Firebase Realtime Database
@@ -155,9 +155,8 @@ abstract class FirebaseRealtimeService {
 }
 
 /// Cross-platform Firebase Authentication + Firebase Realtime Database client
-/// implemented over `dart:io` [HttpClient] (REST + `text/event-stream` SSE) so
-/// it runs with 100% parity on both Android and Windows Desktop without native
-/// C++ desktop plugin build failures.
+/// backed by [performPlatformHttp] and [openPlatformSse] (`dart:io` on
+/// Android/Windows, browser `fetch` / `EventSource` on Flutter Web).
 class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   static const Set<String> _liveDataFieldKeys = <String>{
     'voltage_v',
@@ -177,12 +176,10 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   String _solarTargetDeviceId =
       FirebaseProjectConfig.defaultSolarMonitoringDeviceId;
 
-  HttpClient? _sseClient;
-  StreamSubscription<String>? _sseLineSub;
+  PlatformSseHandle? _sseHandle;
   bool _streaming = false;
 
-  HttpClient? _solarSseClient;
-  StreamSubscription<String>? _solarSseSub;
+  PlatformSseHandle? _solarSseHandle;
   bool _solarStreaming = false;
 
   bool _disposed = false;
@@ -251,24 +248,21 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     final uri = Uri.parse(
       'https://identitytoolkit.googleapis.com/v1/accounts:$endpoint?key=${config.apiKey.trim()}',
     );
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
     try {
-      final req = await client.postUrl(uri).timeout(const Duration(seconds: 6));
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      req.write(
-        jsonEncode({
+      final resp = await performPlatformHttp(
+        method: 'POST',
+        uri: uri,
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
           'email': cleanEmail,
           'password': password,
           'returnSecureToken': true,
         }),
+        timeout: const Duration(seconds: 6),
       );
-      final resp = await req.close().timeout(const Duration(seconds: 6));
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 6));
-      final decoded = jsonDecode(body);
+      final decoded = jsonDecode(resp.body);
 
-      if (resp.statusCode != HttpStatus.ok || decoded is! Map<String, dynamic>) {
+      if (resp.statusCode != 200 || decoded is! Map<String, dynamic>) {
         final errCode = (decoded is Map<String, dynamic> &&
                 decoded['error'] is Map<String, dynamic>)
             ? (decoded['error']['message'] as String? ?? 'AUTH_ERROR')
@@ -299,8 +293,6 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
         'network-error',
         'Unable to reach Firebase Authentication: $e',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -323,30 +315,28 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     }
     final livePath = config.normalizedLiveDataPath;
     final uri = config.buildDatabaseRestUri(livePath, idToken: idToken);
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 12);
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final resp = await req.close().timeout(const Duration(seconds: 12));
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 12));
+      final resp = await performPlatformHttp(
+        method: 'GET',
+        uri: uri,
+        headers: const {'Accept': 'application/json'},
+        timeout: const Duration(seconds: 12),
+      );
 
-      if (resp.statusCode == HttpStatus.unauthorized ||
-          resp.statusCode == HttpStatus.forbidden) {
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
         throw const FirebaseServiceException(
           'permission-denied',
           'Firebase Security Rules denied read access. Sign in with an authorized account.',
         );
       }
-      if (resp.statusCode != HttpStatus.ok) {
+      if (resp.statusCode != 200) {
         throw FirebaseServiceException(
           'http-${resp.statusCode}',
           'Firebase Realtime Database returned HTTP ${resp.statusCode}.',
         );
       }
 
-      final decoded = jsonDecode(body);
+      final decoded = jsonDecode(resp.body);
       final events = parseDevicesTree(livePath, decoded);
       for (final ev in events) {
         if (!_disposed) {
@@ -361,8 +351,6 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
         'network-error',
         'Unable to read Firebase Realtime Database ($livePath): $e',
       );
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -377,28 +365,21 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
       '/devices/${device.id}/metadata',
       idToken: idToken,
     );
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final req =
-          await client.patchUrl(uri).timeout(const Duration(seconds: 5));
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      req.write(
-        jsonEncode({
-          'device_id': device.id,
-          'name': device.name,
-          'array_zone': device.normalizedArrayZone,
-          if (device.hardwareMac != null) 'hardware_mac': device.hardwareMac,
-          if (device.firmwareVersion != null)
-            'firmware_version': device.firmwareVersion,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }),
-      );
-      final resp = await req.close().timeout(const Duration(seconds: 5));
-      await resp.drain<void>();
-    } finally {
-      client.close(force: true);
-    }
+    await performPlatformHttp(
+      method: 'PATCH',
+      uri: uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'device_id': device.id,
+        'name': device.name,
+        'array_zone': device.normalizedArrayZone,
+        if (device.hardwareMac != null) 'hardware_mac': device.hardwareMac,
+        if (device.firmwareVersion != null)
+          'firmware_version': device.firmwareVersion,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }),
+      timeout: const Duration(seconds: 5),
+    );
   }
 
   @override
@@ -408,18 +389,13 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     required String deviceId,
   }) async {
     if (!config.isConfigured) return;
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
-    try {
-      for (final path in ['/devices/$deviceId', '/history/$deviceId']) {
-        final uri = config.buildDatabaseRestUri(path, idToken: idToken);
-        final req =
-            await client.deleteUrl(uri).timeout(const Duration(seconds: 5));
-        final resp = await req.close().timeout(const Duration(seconds: 5));
-        await resp.drain<void>();
-      }
-    } finally {
-      client.close(force: true);
+    for (final path in ['/devices/$deviceId', '/history/$deviceId']) {
+      final uri = config.buildDatabaseRestUri(path, idToken: idToken);
+      await performPlatformHttp(
+        method: 'DELETE',
+        uri: uri,
+        timeout: const Duration(seconds: 5),
+      );
     }
   }
 
@@ -439,79 +415,32 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
         'limitToLast': '$limitToLast',
       },
     );
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
-    try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 6));
-      final resp = await req.close().timeout(const Duration(seconds: 6));
-      if (resp.statusCode != HttpStatus.ok) {
-        return const <SensorReading>[];
-      }
-      final body =
-          await utf8.decoder.bind(resp).join().timeout(const Duration(seconds: 6));
-      final decoded = jsonDecode(body);
-      if (decoded is! Map<String, dynamic>) {
-        return const <SensorReading>[];
-      }
-      final samples = <SensorReading>[];
-      for (final entry in decoded.values) {
-        if (entry is Map<String, dynamic>) {
-          try {
-            samples.add(SensorReading.fromJson(entry));
-          } catch (_) {}
-        }
-      }
-      samples.sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
-      return samples;
-    } finally {
-      client.close(force: true);
+    final resp = await performPlatformHttp(
+      method: 'GET',
+      uri: uri,
+      timeout: const Duration(seconds: 6),
+    );
+    if (resp.statusCode != 200) {
+      return const <SensorReading>[];
     }
+    final decoded = jsonDecode(resp.body);
+    if (decoded is! Map<String, dynamic>) {
+      return const <SensorReading>[];
+    }
+    final samples = <SensorReading>[];
+    for (final entry in decoded.values) {
+      if (entry is Map<String, dynamic>) {
+        try {
+          samples.add(SensorReading.fromJson(entry));
+        } catch (_) {}
+      }
+    }
+    samples.sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
+    return samples;
   }
 
   static const Duration _sseConnectTimeout = Duration(seconds: 15);
   static const int _maxSseRedirects = 5;
-
-  /// Opens a Firebase RTDB SSE response, following HTTP redirects manually so
-  /// `Accept: text/event-stream` and `Cache-Control: no-cache` headers are
-  /// preserved across regional streaming host redirects.
-  Future<HttpClientResponse> _openSseResponse(
-    HttpClient client,
-    Uri initialUri,
-  ) async {
-    client.connectionTimeout = _sseConnectTimeout;
-    var currentUri = initialUri;
-    for (var hop = 0; hop <= _maxSseRedirects; hop++) {
-      final req = await client.getUrl(currentUri).timeout(_sseConnectTimeout);
-      req.followRedirects = false;
-      req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-      req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-      final resp = await req.close().timeout(_sseConnectTimeout);
-
-      final code = resp.statusCode;
-      final isRedirect = code == HttpStatus.movedPermanently ||
-          code == HttpStatus.found ||
-          code == HttpStatus.seeOther ||
-          code == HttpStatus.temporaryRedirect ||
-          code == HttpStatus.permanentRedirect;
-      if (!isRedirect) {
-        return resp;
-      }
-
-      final location = resp.headers.value(HttpHeaders.locationHeader);
-      await resp.drain<void>();
-      if (location == null || location.trim().isEmpty) {
-        throw const FirebaseServiceException(
-          'stream-redirect-error',
-          'Firebase Realtime Database returned a redirect without a Location header.',
-        );
-      }
-      currentUri = currentUri.resolve(location.trim());
-    }
-    throw const FirebaseServiceException(
-      'stream-redirect-loop',
-      'Firebase Realtime Database exceeded the maximum SSE redirect limit.',
-    );
-  }
 
   @override
   Future<void> startRealtimeStream({
@@ -528,48 +457,17 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
 
     final livePath = config.normalizedLiveDataPath;
     final uri = config.buildDatabaseRestUri(livePath, idToken: idToken);
-    final client = HttpClient();
-    _sseClient = client;
 
     try {
-      final resp = await _openSseResponse(client, uri);
-
-      if (resp.statusCode != HttpStatus.ok) {
-        client.close(force: true);
-        _sseClient = null;
-        throw FirebaseServiceException(
-          'stream-http-${resp.statusCode}',
-          'Firebase live stream ($livePath) rejected with HTTP ${resp.statusCode}.',
-        );
-      }
-
-      _streaming = true;
-      String? currentEvent;
-      final dataBuffer = StringBuffer();
-
-      _sseLineSub = resp
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(
-        (String line) {
+      _sseHandle = await openPlatformSse(
+        uri: uri,
+        connectTimeout: _sseConnectTimeout,
+        maxRedirects: _maxSseRedirects,
+        onEvent: (eventName, rawData) {
           if (_disposed) return;
-          if (line.isEmpty) {
-            // End of SSE frame
-            if ((currentEvent == 'put' || currentEvent == 'patch') &&
-                dataBuffer.isNotEmpty) {
-              _handleSseJsonPayload(
-                dataBuffer.toString(),
-                isPatch: currentEvent == 'patch',
-              );
-            }
-            currentEvent = null;
-            dataBuffer.clear();
-            return;
-          }
-          if (line.startsWith('event:')) {
-            currentEvent = line.substring(6).trim();
-          } else if (line.startsWith('data:')) {
-            dataBuffer.write(line.substring(5).trim());
+          final evName = eventName.toLowerCase();
+          if ((evName == 'put' || evName == 'patch') && rawData.isNotEmpty) {
+            _handleSseJsonPayload(rawData, isPatch: evName == 'patch');
           }
         },
         onError: (Object error) {
@@ -590,11 +488,22 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
           _streaming = false;
         },
       );
+      _streaming = true;
+    } on PlatformHttpException catch (e) {
+      if (e.message.startsWith('HTTP ')) {
+        final code = e.message.substring(5).trim();
+        throw FirebaseServiceException(
+          'stream-http-$code',
+          'Firebase live stream ($livePath) rejected with HTTP $code.',
+        );
+      }
+      throw FirebaseServiceException(
+        'stream-network-error',
+        'Unable to connect to Firebase Realtime Database stream ($livePath): ${e.message}',
+      );
     } on FirebaseServiceException {
       rethrow;
     } catch (e) {
-      client.close(force: true);
-      _sseClient = null;
       throw FirebaseServiceException(
         'stream-network-error',
         'Unable to connect to Firebase Realtime Database stream ($livePath): $e',
@@ -972,63 +881,23 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     required String targetDeviceId,
   }) async {
     _solarTargetDeviceId = targetDeviceId;
-    final client = HttpClient();
-    _solarSseClient = client;
 
     try {
-      final resp = await _openSseResponse(client, uri);
-
-      if (resp.statusCode == HttpStatus.unauthorized ||
-          resp.statusCode == HttpStatus.forbidden) {
-        client.close(force: true);
-        _solarSseClient = null;
-        throw FirebaseServiceException(
-          'permission-denied',
-          'Firebase authentication or security rules denied read access to $solarPath (HTTP ${resp.statusCode}).',
-        );
-      }
-      if (resp.statusCode != HttpStatus.ok) {
-        client.close(force: true);
-        _solarSseClient = null;
-        throw FirebaseServiceException(
-          'stream-http-${resp.statusCode}',
-          'Firebase SolarMonitoring stream ($solarPath) rejected with HTTP ${resp.statusCode}.',
-        );
-      }
-
-      _solarStreaming = true;
-      String? currentEvent;
-      final dataBuffer = StringBuffer();
-
-      _solarSseSub = resp
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(
-        (String line) {
+      _solarSseHandle = await openPlatformSse(
+        uri: uri,
+        connectTimeout: _sseConnectTimeout,
+        maxRedirects: _maxSseRedirects,
+        onEvent: (eventName, rawData) {
           if (_disposed) return;
-          if (line.isEmpty) {
-            final evName = currentEvent?.toLowerCase();
-            if ((evName == 'put' || evName == 'patch') &&
-                dataBuffer.isNotEmpty) {
-              _handleSolarSseJsonPayload(
-                dataBuffer.toString(),
-                isPatch: evName == 'patch',
-              );
-            } else if (evName == 'cancel' || evName == 'auth_revoked') {
-              _solarStreaming = false;
-              _emitSolarStreamError(
-                'Firebase Realtime Database revoked read access to $solarPath (authentication expired or permission denied).',
-                isAuthError: true,
-              );
-            }
-            currentEvent = null;
-            dataBuffer.clear();
-            return;
-          }
-          if (line.startsWith('event:')) {
-            currentEvent = line.substring(6).trim();
-          } else if (line.startsWith('data:')) {
-            dataBuffer.write(line.substring(5).trim());
+          final evName = eventName.toLowerCase();
+          if ((evName == 'put' || evName == 'patch') && rawData.isNotEmpty) {
+            _handleSolarSseJsonPayload(rawData, isPatch: evName == 'patch');
+          } else if (evName == 'cancel' || evName == 'auth_revoked') {
+            _solarStreaming = false;
+            _emitSolarStreamError(
+              'Firebase Realtime Database revoked read access to $solarPath (authentication expired or permission denied).',
+              isAuthError: true,
+            );
           }
         },
         onError: (Object error) {
@@ -1047,11 +916,28 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
           }
         },
       );
+      _solarStreaming = true;
+    } on PlatformHttpException catch (e) {
+      if (e.message == 'HTTP 401' || e.message == 'HTTP 403') {
+        throw FirebaseServiceException(
+          'permission-denied',
+          'Firebase authentication or security rules denied read access to $solarPath (${e.message}).',
+        );
+      }
+      if (e.message.startsWith('HTTP ')) {
+        final code = e.message.substring(5).trim();
+        throw FirebaseServiceException(
+          'stream-http-$code',
+          'Firebase SolarMonitoring stream ($solarPath) rejected with HTTP $code.',
+        );
+      }
+      throw FirebaseServiceException(
+        'stream-network-error',
+        'Unable to connect to Firebase SolarMonitoring stream ($solarPath): ${e.message}',
+      );
     } on FirebaseServiceException {
       rethrow;
     } catch (e) {
-      client.close(force: true);
-      _solarSseClient = null;
       throw FirebaseServiceException(
         'stream-network-error',
         'Unable to connect to Firebase SolarMonitoring stream ($solarPath): $e',
@@ -1127,23 +1013,15 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   @override
   Future<void> stopRealtimeStream() async {
     _streaming = false;
-    await _sseLineSub?.cancel();
-    _sseLineSub = null;
-    try {
-      _sseClient?.close(force: true);
-    } catch (_) {}
-    _sseClient = null;
+    await _sseHandle?.close();
+    _sseHandle = null;
   }
 
   @override
   Future<void> stopSolarMonitoringStream() async {
     _solarStreaming = false;
-    await _solarSseSub?.cancel();
-    _solarSseSub = null;
-    try {
-      _solarSseClient?.close(force: true);
-    } catch (_) {}
-    _solarSseClient = null;
+    await _solarSseHandle?.close();
+    _solarSseHandle = null;
     _solarAdapter.reset();
   }
 

@@ -42,6 +42,9 @@ class SensorReading {
   /// System status string when received from Firebase `/solar_system/live_data` (`status`).
   final String? systemStatus;
   final DateTime receivedAt;
+  /// True only for Demo Mode readings produced by `DemoDataGenerator`. Real
+  /// hardware parsers never set this, and persistent history stores reject it.
+  final bool isSimulated;
 
   static const int totalSupportedChannels = 10;
 
@@ -63,6 +66,7 @@ class SensorReading {
     this.panelAreaM2,
     this.systemStatus,
     required this.receivedAt,
+    this.isSimulated = false,
   });
 
   factory SensorReading.fromSolarMonitoring({
@@ -420,10 +424,12 @@ class SensorReading {
       panelAreaM2: panelAreaM2,
       systemStatus: systemStatus,
       receivedAt: timestamp,
+      isSimulated: json['is_simulated'] == true,
     );
   }
 
   Map<String, dynamic> toJson() => {
+        if (isSimulated) 'is_simulated': true,
         if (panelVoltage != null) 'panel_voltage': panelVoltage,
         if (panelCurrent != null) 'panel_current': panelCurrent,
         if (powerWatts != null) 'power_w': powerWatts,

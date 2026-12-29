@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../models/sensor_reading.dart';
+import 'data_source_widgets.dart';
 
 /// Time period options for the Overview solar voltage graph.
 enum VoltageChartPeriod {
@@ -40,6 +41,7 @@ class VoltagePerformanceChart extends StatefulWidget {
   final List<SensorReading> readings;
   final SensorReading? currentReading;
   final bool isConnected;
+  final bool isSimulated;
   final DateTime? referenceNow;
 
   const VoltagePerformanceChart({
@@ -47,6 +49,7 @@ class VoltagePerformanceChart extends StatefulWidget {
     required this.readings,
     this.currentReading,
     this.isConnected = false,
+    this.isSimulated = false,
     this.referenceNow,
   });
 
@@ -171,6 +174,8 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
+                  const SizedBox(height: 6),
+                  DataSourceTag(isSimulated: widget.isSimulated),
                 ],
               ),
               Container(

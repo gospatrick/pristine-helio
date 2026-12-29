@@ -8,6 +8,7 @@ import '../providers/cleaning_services_provider.dart';
 import '../providers/customer_auth_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/pristine_brand_mark.dart';
 import 'customer_login_screen.dart';
 import 'firebase_auth_screen.dart';
@@ -231,6 +232,11 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             actions: [
+              DataSourceChip(
+                mode: esp32.dataSourceMode,
+                onTap: () => showDataSourceDialog(context),
+              ),
+              const SizedBox(width: 4),
               PopupMenuButton<String>(
                 key: const Key('header_account_menu'),
                 tooltip: 'Account & Settings',

@@ -4,6 +4,7 @@ import '../core/theme.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/cleaning_recommendation_card.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/label_value_row.dart';
 import '../widgets/section_header.dart';
 
@@ -103,13 +104,22 @@ class MaintenanceScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Maintenance',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: AppTheme.textPrimary,
-            ),
+          if (esp32.isDemoMode) const DemoDataBanner(),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Maintenance',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+              DataSourceTag(isSimulated: esp32.isDemoMode),
+            ],
           ),
           const SizedBox(height: 4),
           const Text(
@@ -122,13 +132,25 @@ class MaintenanceScreen extends StatelessWidget {
             icon: Icons.cleaning_services_rounded,
           ),
           CleaningRecommendationCard(
-            panelPowerKw: reading?.panelPower,
+            panelPowerKw: reading?.effectivePowerKw,
             ratedCapacityKwp: settings.capacityKwp,
             daysSinceCleaned: daysSince,
             lastCleanedLabel: lastCleanedText,
             isEsp32Connected: esp32.isConnected,
             connectionError: esp32.lastError,
             activeChannels: reading?.activeChannelCount ?? 0,
+            panelVoltage: reading?.panelVoltage,
+            panelCurrent: reading?.panelCurrent,
+            irradianceWm2: reading?.solarIrradianceWm2,
+            ambientTemperature: reading?.ambientTemperature,
+            humidity: reading?.humidity,
+            panelTemperature: reading?.panelTemperature,
+            history: esp32.history,
+            electricalUnitsUnverified:
+                reading?.hasUnverifiedElectricalUnits ?? false,
+            isFreshnessUnverified: esp32.selectedSession.isFreshnessUnverified,
+            isSimulated: esp32.isDemoMode,
+            lastEvaluatedAt: esp32.lastUpdated,
             onLogCleaning: () => _showLogMaintenanceDialog(context, settings),
           ),
           const SizedBox(height: 18),
@@ -153,10 +175,10 @@ class MaintenanceScreen extends StatelessWidget {
                 ),
                 LabelValueRow(
                   icon: Icons.thermostat_rounded,
-                  label: 'DHT11 ambient & humidity',
+                  label: 'Ambient temp & humidity',
                   value: (reading?.ambientTemperature != null ||
                           reading?.humidity != null)
-                      ? 'Online'
+                      ? 'Available'
                       : 'Unavailable',
                   valueColor: (reading?.ambientTemperature != null ||
                           reading?.humidity != null)
@@ -164,19 +186,35 @@ class MaintenanceScreen extends StatelessWidget {
                       : AppTheme.textSecond,
                 ),
                 LabelValueRow(
-                  icon: Icons.solar_power_rounded,
-                  label: 'DC solar array sensors',
-                  value: reading?.panelPower != null ? 'Online' : 'Not connected',
-                  valueColor: reading?.panelPower != null
+                  icon: Icons.device_thermostat_rounded,
+                  label: 'Module surface temp (DS18B20)',
+                  value: reading?.panelTemperature != null
+                      ? 'Available'
+                      : 'Unavailable',
+                  valueColor: reading?.panelTemperature != null
                       ? AppTheme.accentGreen
                       : AppTheme.textSecond,
+                ),
+                LabelValueRow(
+                  icon: Icons.solar_power_rounded,
+                  label: 'DC solar array sensors',
+                  value: (reading?.hasUnverifiedElectricalUnits ?? false)
+                      ? 'Unit check pending'
+                      : (reading?.effectivePowerKw != null
+                          ? 'Available'
+                          : 'Unavailable'),
+                  valueColor: (reading?.hasUnverifiedElectricalUnits ?? false)
+                      ? AppTheme.accentAmber
+                      : (reading?.effectivePowerKw != null
+                          ? AppTheme.accentGreen
+                          : AppTheme.textSecond),
                 ),
                 LabelValueRow(
                   icon: Icons.battery_charging_full_rounded,
                   label: 'Battery telemetry sensors',
                   value: reading?.batteryVoltage != null
-                      ? 'Online'
-                      : 'Not connected',
+                      ? 'Available'
+                      : 'Unavailable',
                   valueColor: reading?.batteryVoltage != null
                       ? AppTheme.accentGreen
                       : AppTheme.textSecond,

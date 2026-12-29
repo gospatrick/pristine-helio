@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -10,7 +8,9 @@ import '../providers/cleaning_services_provider.dart';
 import '../providers/customer_auth_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/platform_http.dart';
 import '../widgets/cleaning_recommendation_card.dart';
+import '../widgets/data_source_widgets.dart';
 
 /// ServicesScreen — Fourth primary navigation destination:
 /// Solar Cleaning Services directory, category filtering, verified contact
@@ -25,17 +25,8 @@ class ServicesScreen extends StatelessWidget {
       onLaunchExternalContact!(uri);
       return;
     }
-    if (Platform.environment.containsKey('FLUTTER_TEST')) {
-      return;
-    }
     try {
-      if (Platform.isWindows) {
-        await Process.start(
-          'cmd',
-          ['/c', 'start', '', uri.toString()],
-          mode: ProcessStartMode.detached,
-        );
-      }
+      await launchExternalUrlPlatform(uri);
     } catch (_) {
       // Clipboard fallback in confirmation dialog ensures contact remains usable.
     }
@@ -403,6 +394,7 @@ class ServicesScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (esp32.isDemoMode) const DemoDataBanner(),
                 // ── Screen Header ──────────────────────────────────────────
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -4,8 +4,12 @@ import '../core/theme.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/cleaning_recommendation_card.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/voltage_performance_chart.dart';
+import '../widgets/weekly_performance_summary_card.dart';
+import 'analytics_screen.dart';
+import 'maintenance_screen.dart';
 
 /// OverviewScreen — Primary Navigation 01.
 /// Minimal commercial layout featuring:
@@ -111,12 +115,14 @@ class OverviewScreen extends StatelessWidget {
                   stateLabel: session.profileStateLabel,
                   isConnected: esp32.isConnected,
                   isRefreshing: esp32.isRefreshing,
+                  isSimulated: esp32.isDemoMode,
                   devices: devices.map((d) => (d.id, d.name)).toList(),
                   selectedDeviceId: esp32.selectedDeviceId,
                   onSelectDevice: esp32.selectDevice,
                   onRefresh: () => esp32.refresh(),
                 ),
                 const SizedBox(height: 16),
+                if (esp32.isDemoMode) const DemoDataBanner(),
                 TelemetryStatusBanners(
                   ownershipBlockedNotice: esp32.ownershipBlockedNotice,
                   connectionError: session.lastError,
@@ -137,9 +143,12 @@ class OverviewScreen extends StatelessWidget {
                   irradianceWm2: reading?.solarIrradianceWm2,
                   ambientTemperature: reading?.ambientTemperature,
                   humidity: reading?.humidity,
+                  panelTemperature: reading?.panelTemperature,
+                  history: esp32.history,
                   electricalUnitsUnverified:
                       reading?.hasUnverifiedElectricalUnits ?? false,
                   isFreshnessUnverified: session.isFreshnessUnverified,
+                  isSimulated: esp32.isDemoMode,
                   lastEvaluatedAt: esp32.lastUpdated,
                   onLogCleaning: () => _promptLogCleaning(context, settings),
                   onViewCleaningServices: onViewCleaningServices,
@@ -149,6 +158,42 @@ class OverviewScreen extends StatelessWidget {
                   readings: esp32.history,
                   currentReading: reading,
                   isConnected: esp32.isConnected,
+                  isSimulated: esp32.isDemoMode,
+                ),
+                const SizedBox(height: 18),
+                WeeklyPerformanceSummaryCard(
+                  sevenDays: esp32.lastSevenDays(),
+                  history: esp32.history,
+                  lastUpdated: esp32.lastUpdated,
+                  isFreshnessUnverified: session.isFreshnessUnverified,
+                  isSimulated: esp32.isDemoMode,
+                  useMetricUnits: settings.useMetricUnits,
+                  onOpenAnalytics: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          backgroundColor: AppTheme.bgDeep,
+                          appBar: AppBar(
+                            title: const Text('Solar Performance Analytics'),
+                          ),
+                          body: const AnalyticsScreen(),
+                        ),
+                      ),
+                    );
+                  },
+                  onOpenMaintenance: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => Scaffold(
+                          backgroundColor: AppTheme.bgDeep,
+                          appBar: AppBar(
+                            title: const Text('Maintenance & Safety Checklist'),
+                          ),
+                          body: const MaintenanceScreen(),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -165,6 +210,7 @@ class _DeviceHeaderStrip extends StatelessWidget {
   final String stateLabel;
   final bool isConnected;
   final bool isRefreshing;
+  final bool isSimulated;
   final List<(String, String)> devices;
   final String selectedDeviceId;
   final ValueChanged<String> onSelectDevice;
@@ -176,6 +222,7 @@ class _DeviceHeaderStrip extends StatelessWidget {
     required this.stateLabel,
     required this.isConnected,
     required this.isRefreshing,
+    this.isSimulated = false,
     required this.devices,
     required this.selectedDeviceId,
     required this.onSelectDevice,
@@ -184,8 +231,9 @@ class _DeviceHeaderStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusColor =
-        isConnected ? AppTheme.accentGreen : AppTheme.textSecond;
+    final statusColor = isSimulated
+        ? AppTheme.accentAmber
+        : (isConnected ? AppTheme.accentGreen : AppTheme.textSecond);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -194,54 +242,46 @@ class _DeviceHeaderStrip extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppTheme.divider),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: statusColor,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: devices.length > 1
-                ? DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      isDense: true,
-                      value: selectedDeviceId,
-                      items: devices
-                          .map(
-                            (d) => DropdownMenuItem<String>(
-                              value: d.$1,
-                              child: Text(
-                                d.$2,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.textPrimary,
-                                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 460;
+          final selector = devices.length > 1
+              ? DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    isDense: true,
+                    isExpanded: true,
+                    value: selectedDeviceId,
+                    items: devices
+                        .map(
+                          (d) => DropdownMenuItem<String>(
+                            value: d.$1,
+                            child: Text(
+                              d.$2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.textPrimary,
                               ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) onSelectDevice(value);
-                      },
-                    ),
-                  )
-                : Text(
-                    '$deviceName · $stateLabel',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textPrimary,
-                    ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) onSelectDevice(value);
+                    },
                   ),
-          ),
-          IconButton(
+                )
+              : Text(
+                  '$deviceName · $stateLabel',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                );
+          final refreshBtn = IconButton(
             key: const Key('overview_refresh_button'),
             tooltip: 'Refresh telemetry',
             onPressed: isRefreshing ? null : onRefresh,
@@ -257,8 +297,49 @@ class _DeviceHeaderStrip extends StatelessWidget {
                     color: AppTheme.deepBurgundy,
                   ),
             visualDensity: VisualDensity.compact,
-          ),
-        ],
+          );
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: selector),
+                    refreshBtn,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                DataSourceTag(isSimulated: isSimulated),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: statusColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: selector),
+              const SizedBox(width: 8),
+              DataSourceTag(isSimulated: isSimulated),
+              refreshBtn,
+            ],
+          );
+        },
       ),
     );
   }

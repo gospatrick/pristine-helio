@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../models/sensor_reading.dart';
+import 'platform_http.dart';
 
 /// Categorized error states for ESP32 Wi-Fi communication.
 enum Esp32ErrorType {
@@ -191,10 +191,9 @@ const String _kTimeoutAdvice =
 
 /// Default HTTP/JSON client for polling an ESP32 over local Wi-Fi.
 class HttpEsp32Transport implements Esp32Transport {
-  final HttpClient? _injectedClient;
   bool _closed = false;
 
-  HttpEsp32Transport({HttpClient? client}) : _injectedClient = client;
+  HttpEsp32Transport();
 
   void _log(String message) {
     if (kDebugMode) {
@@ -212,27 +211,23 @@ class HttpEsp32Transport implements Esp32Transport {
     }
 
     final uri = config.buildUri();
-    final ownsClient = _injectedClient == null;
-    final client = _injectedClient ?? HttpClient();
-    client.connectionTimeout = config.timeout;
-
     _log('HTTP request URL: $uri');
 
     try {
-      final request = await client.getUrl(uri).timeout(config.timeout);
-      request.persistentConnection = false;
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      request.headers.set(
-        HttpHeaders.cacheControlHeader,
-        'no-cache, no-store, must-revalidate',
+      final response = await performPlatformHttp(
+        method: 'GET',
+        uri: uri,
+        headers: const {
+          'Accept': 'application/json',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+        },
+        timeout: config.timeout,
+        persistentConnection: false,
       );
-      request.headers.set('Pragma', 'no-cache');
-
-      final response = await request.close().timeout(config.timeout);
       _log('HTTP response status: ${response.statusCode} ($uri)');
 
-      if (response.statusCode != HttpStatus.ok) {
-        await response.drain<void>().timeout(config.timeout);
+      if (response.statusCode != 200) {
         final msg = 'ESP32 returned HTTP ${response.statusCode}.';
         _log('Error: $msg');
         throw Esp32Exception(
@@ -243,8 +238,7 @@ class HttpEsp32Transport implements Esp32Transport {
         );
       }
 
-      final body =
-          await utf8.decoder.bind(response).join().timeout(config.timeout);
+      final body = response.body;
       _log('JSON response: $body');
 
       final dynamic decoded = jsonDecode(body);
@@ -271,8 +265,17 @@ class HttpEsp32Transport implements Esp32Transport {
         msg,
         suggestion: _kTimeoutAdvice,
       );
-    } on SocketException catch (e) {
-      if (isNoRouteToHostError(e)) {
+    } on PlatformHttpException catch (e) {
+      if (e.isTimeout) {
+        final msg = 'Timed out connecting to ${uri.host}:${uri.port}.';
+        _log('Request error: $msg');
+        throw Esp32Exception(
+          Esp32ErrorType.timeout,
+          msg,
+          suggestion: _kTimeoutAdvice,
+        );
+      }
+      if (e.isNoRouteToHost || isNoRouteToHostError(e)) {
         final msg = 'Cannot reach ${uri.host}:${uri.port} (No route to host).';
         _log('Request error: $msg');
         throw Esp32Exception(
@@ -309,10 +312,6 @@ class HttpEsp32Transport implements Esp32Transport {
       final msg = 'Unexpected ESP32 communication error: $e';
       _log('Request error: $msg');
       throw Esp32Exception(Esp32ErrorType.network, msg);
-    } finally {
-      if (ownsClient) {
-        client.close(force: true);
-      }
     }
   }
 
@@ -449,6 +448,5 @@ class HttpEsp32Transport implements Esp32Transport {
   @override
   void close() {
     _closed = true;
-    _injectedClient?.close(force: true);
   }
 }

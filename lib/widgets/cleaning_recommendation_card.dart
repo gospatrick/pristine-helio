@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
+import '../models/sensor_reading.dart';
+import 'data_source_widgets.dart';
 
 /// Strict 4-state solar panel cleaning evaluation outcome.
 enum CleaningStatus {
@@ -46,10 +48,13 @@ class CleaningRecommendationCard extends StatelessWidget {
   final double? irradianceWm2;
   final double? ambientTemperature;
   final double? humidity;
+  final double? panelTemperature;
+  final List<SensorReading>? history;
   final DateTime? lastEvaluatedAt;
   final bool? soilingDetected;
   final bool electricalUnitsUnverified;
   final bool isFreshnessUnverified;
+  final bool isSimulated;
 
   const CleaningRecommendationCard({
     super.key,
@@ -67,10 +72,13 @@ class CleaningRecommendationCard extends StatelessWidget {
     this.irradianceWm2,
     this.ambientTemperature,
     this.humidity,
+    this.panelTemperature,
+    this.history,
     this.lastEvaluatedAt,
     this.soilingDetected,
     this.electricalUnitsUnverified = false,
     this.isFreshnessUnverified = false,
+    this.isSimulated = false,
   });
 
   static CleaningEvaluationResult evaluate({
@@ -83,6 +91,10 @@ class CleaningRecommendationCard extends StatelessWidget {
     double? panelVoltage,
     double? panelCurrent,
     double? irradianceWm2,
+    double? ambientTemperature,
+    double? humidity,
+    double? panelTemperature,
+    List<SensorReading>? history,
     bool? soilingDetected,
     bool electricalUnitsUnverified = false,
     bool isFreshnessUnverified = false,
@@ -161,11 +173,60 @@ class CleaningRecommendationCard extends StatelessWidget {
         if (ratio < 0.65 ||
             (daysSinceCleaned != null && daysSinceCleaned >= 14 && ratio < 0.78)) {
           final pct = (ratio * 100).clamp(0, 100).toStringAsFixed(0);
+          final verifiedIrrSamples = (history ?? const <SensorReading>[])
+              .where((r) =>
+                  !r.hasUnverifiedElectricalUnits &&
+                  r.solarIrradianceWm2 != null &&
+                  r.solarIrradianceWm2! >= 150 &&
+                  r.effectivePowerKw != null)
+              .toList();
+          final recentLowCount = verifiedIrrSamples.where((r) {
+            final exp = ratedCapacityKwp * (r.solarIrradianceWm2! / 1000.0);
+            return exp > 0 && (r.effectivePowerKw! / exp) < 0.78;
+          }).length;
+          final hasHealthyBaseline = verifiedIrrSamples.any((r) {
+            final exp = ratedCapacityKwp * (r.solarIrradianceWm2! / 1000.0);
+            return exp > 0 && (r.effectivePowerKw! / exp) >= 0.78;
+          });
+
+          // Never trigger CLEANING REQUIRED on a single unexplained transient dip
+          // when recent historical samples show healthy output.
+          if (verifiedIrrSamples.isNotEmpty &&
+              hasHealthyBaseline &&
+              recentLowCount < 2) {
+            return CleaningEvaluationResult(
+              status: CleaningStatus.monitoring,
+              label: 'MONITORING',
+              explanation:
+                  'Single-sample output dip ($pct% of expected yield under ${irradianceWm2.toStringAsFixed(0)} W/m² light) detected against healthy recent history. Monitoring for repeated confirmation before recommending cleaning.',
+              color: AppTheme.accentAmber,
+              icon: Icons.visibility_rounded,
+            );
+          }
+
+          final contextNotes = <String>[];
+          if (panelTemperature != null && panelTemperature >= 45) {
+            contextNotes.add(
+              'module temp ${panelTemperature.toStringAsFixed(1)} °C adds thermal derating',
+            );
+          } else if (ambientTemperature != null) {
+            contextNotes.add(
+              'ambient ${ambientTemperature.toStringAsFixed(1)} °C',
+            );
+          }
+          if (humidity != null && humidity >= 75) {
+            contextNotes.add(
+              'high humidity (${humidity.toStringAsFixed(0)}%) increases dust adhesion risk',
+            );
+          }
+          final extra =
+              contextNotes.isEmpty ? '' : ' (${contextNotes.join('; ')})';
+
           return CleaningEvaluationResult(
             status: CleaningStatus.cleaningRequired,
             label: 'CLEANING REQUIRED',
             explanation:
-                'Measured PV output is at $pct% of expected yield under ${irradianceWm2.toStringAsFixed(0)} W/m² irradiance. Surface soiling is likely impacting generation.',
+                'Measured PV output is at $pct% of expected yield under ${irradianceWm2.toStringAsFixed(0)} W/m² light$extra. Estimated soiling loss from output vs irradiance trend (no direct dust sensor).',
             color: AppTheme.accentRed,
             icon: Icons.cleaning_services_rounded,
           );
@@ -282,6 +343,10 @@ class CleaningRecommendationCard extends StatelessWidget {
       panelVoltage: panelVoltage,
       panelCurrent: panelCurrent,
       irradianceWm2: irradianceWm2,
+      ambientTemperature: ambientTemperature,
+      humidity: humidity,
+      panelTemperature: panelTemperature,
+      history: history,
       soilingDetected: soilingDetected,
       electricalUnitsUnverified: electricalUnitsUnverified,
       isFreshnessUnverified: isFreshnessUnverified,
@@ -334,28 +399,36 @@ class CleaningRecommendationCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Container(
-                      key: const Key('cleaning_status_badge'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: result.color.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: result.color.withValues(alpha: 0.35),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          key: const Key('cleaning_status_badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: result.color.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: result.color.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            result.label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                              color: result.color,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        result.label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
-                          color: result.color,
-                        ),
-                      ),
+                        DataSourceTag(isSimulated: isSimulated),
+                      ],
                     ),
                   ],
                 ),

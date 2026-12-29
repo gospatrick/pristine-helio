@@ -4,9 +4,12 @@ import '../core/theme.dart';
 import '../models/sensor_reading.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/array_auxiliary_section.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/solar_performance_section.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/weather_monitoring_section.dart';
+import 'analytics_screen.dart';
 
 /// ReadingsScreen — Primary Navigation 02.
 /// Minimal commercial layout containing exactly 3 focused monitoring sections:
@@ -39,6 +42,7 @@ class ReadingsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (esp32.isDemoMode) const DemoDataBanner(),
                 TelemetryStatusBanners(
                   ownershipBlockedNotice: esp32.ownershipBlockedNotice,
                   connectionError: session.lastError,
@@ -57,6 +61,7 @@ class ReadingsScreen extends StatelessWidget {
                           isConnected: esp32.isConnected,
                           isStale: isStale,
                           isFreshnessUnverified: isFreshnessUnverified,
+                          isSimulated: esp32.isDemoMode,
                           lastUpdated: esp32.lastUpdated,
                         ),
                       ),
@@ -68,6 +73,7 @@ class ReadingsScreen extends StatelessWidget {
                           isConnected: esp32.isConnected,
                           isStale: isStale,
                           isFreshnessUnverified: isFreshnessUnverified,
+                          isSimulated: esp32.isDemoMode,
                           lastUpdated: esp32.lastUpdated,
                         ),
                       ),
@@ -80,6 +86,7 @@ class ReadingsScreen extends StatelessWidget {
                     isConnected: esp32.isConnected,
                     isStale: isStale,
                     isFreshnessUnverified: isFreshnessUnverified,
+                    isSimulated: esp32.isDemoMode,
                     lastUpdated: esp32.lastUpdated,
                   ),
                   const SizedBox(height: 16),
@@ -89,6 +96,7 @@ class ReadingsScreen extends StatelessWidget {
                     isConnected: esp32.isConnected,
                     isStale: isStale,
                     isFreshnessUnverified: isFreshnessUnverified,
+                    isSimulated: esp32.isDemoMode,
                     lastUpdated: esp32.lastUpdated,
                   ),
                 ],
@@ -99,7 +107,43 @@ class ReadingsScreen extends StatelessWidget {
                   isConnected: esp32.isConnected,
                   isStale: isStale,
                   isFreshnessUnverified: isFreshnessUnverified,
+                  isSimulated: esp32.isDemoMode,
                   lastUpdated: esp32.lastUpdated,
+                ),
+                const SizedBox(height: 16),
+                ArrayAuxiliarySection(
+                  reading: reading,
+                  ratedCapacityKwp: settings.capacityKwp,
+                  isConnected: esp32.isConnected,
+                  isFreshnessUnverified: isFreshnessUnverified,
+                  isSimulated: esp32.isDemoMode,
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const Key('readings_open_analytics_button'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            backgroundColor: AppTheme.bgDeep,
+                            appBar: AppBar(
+                              title: const Text('Solar Performance Analytics'),
+                            ),
+                            body: const AnalyticsScreen(),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.analytics_outlined, size: 18),
+                    label: const Text('View Historical Analytics'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.deepBurgundy,
+                      side: const BorderSide(color: AppTheme.deepBurgundy),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -116,6 +160,7 @@ class _PanelTemperatureCard extends StatelessWidget {
   final bool isConnected;
   final bool isStale;
   final bool isFreshnessUnverified;
+  final bool isSimulated;
   final DateTime? lastUpdated;
 
   const _PanelTemperatureCard({
@@ -124,6 +169,7 @@ class _PanelTemperatureCard extends StatelessWidget {
     required this.isConnected,
     required this.isStale,
     this.isFreshnessUnverified = false,
+    this.isSimulated = false,
     required this.lastUpdated,
   });
 
@@ -158,7 +204,10 @@ class _PanelTemperatureCard extends StatelessWidget {
 
     final String statusLabel;
     final Color statusColor;
-    if (isFreshnessUnverified && hasValue) {
+    if (isSimulated) {
+      statusLabel = 'Simulated';
+      statusColor = AppTheme.accentAmber;
+    } else if (isFreshnessUnverified && hasValue) {
       statusLabel = 'Unverified';
       statusColor = AppTheme.accentAmber;
     } else if (!isConnected) {
@@ -243,7 +292,9 @@ class _PanelTemperatureCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
+          DataSourceTag(isSimulated: isSimulated),
+          const SizedBox(height: 14),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),

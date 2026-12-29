@@ -20,12 +20,29 @@ class SensorHistoryStore {
 
   final String deviceId;
   final bool allowLegacyMigration;
+
+  /// When `false` the store is memory-only (Demo Mode). Persistent stores
+  /// (the default) refuse simulated readings so demo data can never enter a
+  /// real device history.
+  final bool persistent;
   final List<SensorReading> _records = <SensorReading>[];
 
   SensorHistoryStore({
     this.deviceId = 'default',
     this.allowLegacyMigration = false,
+    this.persistent = true,
   });
+
+  /// Replaces the in-memory records with [readings] (memory-only stores only).
+  void seedInMemory(List<SensorReading> readings) {
+    assert(!persistent, 'seedInMemory is only valid for non-persistent stores');
+    if (persistent) return;
+    _records
+      ..clear()
+      ..addAll(readings.length > maxStoredSamples
+          ? readings.sublist(readings.length - maxStoredSamples)
+          : readings);
+  }
 
   String get storageKey => deviceId == 'default'
       ? legacyStorageKey
@@ -34,6 +51,7 @@ class SensorHistoryStore {
   List<SensorReading> get records => List.unmodifiable(_records);
 
   Future<void> load() async {
+    if (!persistent) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       List<String>? rawList = prefs.getStringList(storageKey);
@@ -75,6 +93,7 @@ class SensorHistoryStore {
   }
 
   Future<void> append(SensorReading reading) async {
+    if (persistent && reading.isSimulated) return;
     _records.add(reading);
     if (_records.length > maxStoredSamples) {
       _records.removeRange(0, _records.length - maxStoredSamples);
@@ -86,12 +105,13 @@ class SensorHistoryStore {
   /// returned by Cloud Run) into this device's persisted history, preserving
   /// all existing local records and deduplicating by UTC timestamp.
   Future<int> mergeCloudReadings(List<SensorReading> incoming) async {
-    if (incoming.isEmpty) return 0;
+    if (incoming.isEmpty || !persistent) return 0;
     final seenTimestamps = _records
         .map((r) => r.receivedAt.millisecondsSinceEpoch)
         .toSet();
     var added = 0;
     for (final sample in incoming) {
+      if (sample.isSimulated) continue;
       final ts = sample.receivedAt.millisecondsSinceEpoch;
       if (ts <= 0 || seenTimestamps.contains(ts)) continue;
       seenTimestamps.add(ts);
@@ -109,6 +129,7 @@ class SensorHistoryStore {
 
   Future<void> clear() async {
     _records.clear();
+    if (!persistent) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(storageKey);
@@ -123,6 +144,7 @@ class SensorHistoryStore {
   }
 
   Future<void> _persist() async {
+    if (!persistent) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final encoded = _records.map((r) => jsonEncode(r.toJson())).toList();

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +7,8 @@ import '../models/esp32_device.dart';
 import '../models/sensor_reading.dart';
 import '../providers/esp32_provider.dart';
 import '../services/esp32_service.dart';
+import '../services/platform_http.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/label_value_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/status_chip.dart';
@@ -27,6 +27,11 @@ class DevicesScreen extends StatelessWidget {
     final mm = dt.minute.toString().padLeft(2, '0');
     final ss = dt.second.toString().padLeft(2, '0');
     return '$hh:$mm:$ss';
+  }
+
+  String _formatSessionTimestamp(Esp32DeviceSession session) {
+    if (session.isFreshnessUnverified) return 'Freshness unverified';
+    return _formatTimestamp(session.lastUpdated);
   }
 
   Future<void> _handleTestConnection(
@@ -203,8 +208,10 @@ class DevicesScreen extends StatelessWidget {
   ) async {
     ConnectionTestResult? testResult;
     bool isTesting = false;
-    final isWindowsDesktop = !kIsWeb && Platform.isWindows;
-    final isAndroidDevice = !kIsWeb && Platform.isAndroid;
+    final isWindowsDesktop =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+    final isAndroidDevice =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     await showDialog<void>(
       context: context,
@@ -332,10 +339,7 @@ class DevicesScreen extends StatelessWidget {
                       onPressed: () async {
                         if (isWindowsDesktop) {
                           try {
-                            await Process.run(
-                              'cmd',
-                              const ['/c', 'start', 'ms-settings:network-wifi'],
-                            );
+                            await openWindowsWifiSettingsPlatform();
                           } catch (_) {
                             // Ignore if OS shell invocation is unavailable.
                           }
@@ -817,34 +821,34 @@ class DevicesScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Devices',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.textPrimary,
-                      ),
+          if (esp32.isDemoMode) const DemoDataBanner(),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrowHeader = constraints.maxWidth < 680;
+              final titleBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Devices',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textPrimary,
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      'ESP32 Wi-Fi hotspot profiles & sensor channel diagnostics',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.textSecond,
-                      ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'ESP32 Wi-Fi hotspot profiles & sensor channel diagnostics',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppTheme.textSecond,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Wrap(
+                  ),
+                  const SizedBox(height: 8),
+                  DataSourceTag(isSimulated: selectedSession.isSimulated),
+                ],
+              );
+              final actionsBlock = Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
@@ -879,8 +883,26 @@ class DevicesScreen extends StatelessWidget {
                     label: const Text('Add Profile'),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (narrowHeader) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleBlock,
+                    const SizedBox(height: 12),
+                    actionsBlock,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: 8),
+                  actionsBlock,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 16),
           _HotspotModeBanner(
@@ -944,7 +966,7 @@ class DevicesScreen extends StatelessWidget {
           _Esp32ConnectionCard(
             esp32: esp32,
             session: selectedSession,
-            lastUpdatedText: _formatTimestamp(selectedSession.lastUpdated),
+            lastUpdatedText: _formatSessionTimestamp(selectedSession),
             lastConnectedText: _formatTimestamp(
               selectedSession.lastSuccessfulConnection,
             ),
@@ -974,7 +996,7 @@ class DevicesScreen extends StatelessWidget {
           ),
           _NodeDetailsCard(
             session: selectedSession,
-            lastSeenText: _formatTimestamp(selectedSession.lastUpdated),
+            lastSeenText: _formatSessionTimestamp(selectedSession),
           ),
           const SizedBox(height: 16),
           const SectionHeader(
@@ -1360,12 +1382,15 @@ class _MiniMetric extends StatelessWidget {
             color: AppTheme.textSecond,
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.textPrimary,
+        Flexible(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textPrimary,
+            ),
           ),
         ),
       ],

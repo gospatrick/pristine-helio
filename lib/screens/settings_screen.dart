@@ -5,6 +5,7 @@ import '../models/dashboard_options.dart';
 import '../providers/dashboard_config_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/section_header.dart';
 import 'dashboard_customization_screen.dart';
 import 'devices_screen.dart';
@@ -243,6 +244,19 @@ class SettingsScreen extends StatelessWidget {
               decoration: AppTheme.cardDecoration(),
               child: Column(
                 children: [
+                  _ActionTile(
+                    key: const Key('settings_data_source_tile'),
+                    icon: esp32.isDemoMode
+                        ? Icons.science_outlined
+                        : Icons.sensors_rounded,
+                    color: esp32.isDemoMode
+                        ? AppTheme.accentAmber
+                        : AppTheme.deepBurgundy,
+                    title: 'Data Source Mode',
+                    subtitle: esp32.dataSourceMode.label,
+                    onTap: () => showDataSourceDialog(context),
+                  ),
+                  const Divider(height: 1, color: AppTheme.divider),
                   _ActionTile(
                     key: const Key('settings_devices_tile'),
                     icon: Icons.memory_rounded,

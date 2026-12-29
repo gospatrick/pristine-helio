@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/daily_readings.dart';
+import '../models/data_source_mode.dart';
 import '../models/esp32_device.dart';
 import '../models/firebase_config.dart';
 import '../models/sensor_reading.dart';
@@ -12,6 +13,7 @@ import '../services/customer_auth_service.dart';
 import '../services/esp32_service.dart';
 import '../services/firebase_realtime_service.dart';
 import '../services/sensor_history_store.dart';
+import 'demo_data_provider.dart';
 
 /// Connection lifecycle for an individual ESP32-S3 solar monitoring unit.
 enum Esp32ConnectionStatus {
@@ -50,6 +52,10 @@ class Esp32DeviceSession {
   ConnectionTestResult? lastTestResult;
   int reconnectAttempts = 0;
 
+  /// True only for the in-memory Demo Mode session. Simulated sessions never
+  /// report verified live hardware updates.
+  bool isSimulated = false;
+
   Timer? pollTimer;
   Timer? reconnectTimer;
   Future<bool>? inFlightFetch;
@@ -63,7 +69,10 @@ class Esp32DeviceSession {
   bool get isFreshnessUnverified =>
       freshness == TelemetryFreshness.unverified;
   bool get hasVerifiedLiveUpdates =>
-      isConnected && !isStale && freshness == TelemetryFreshness.live;
+      !isSimulated &&
+      isConnected &&
+      !isStale &&
+      freshness == TelemetryFreshness.live;
   bool get hasUnverifiedElectricalUnits =>
       liveReading?.hasUnverifiedElectricalUnits ?? false;
   bool get isPolling => pollTimer?.isActive ?? false;
@@ -81,6 +90,7 @@ class Esp32DeviceSession {
   DateTime? get lastSuccessfulConnection => device.lastSuccessfulConnection;
 
   String get connectionLabel {
+    if (isSimulated) return 'Simulated';
     if (isFreshnessUnverified) return 'Freshness Unverified';
     if (isConnected && isStale) return 'Stale';
     switch (status) {
@@ -105,6 +115,7 @@ class Esp32DeviceSession {
   /// - `Offline`
   /// - `Connecting…`
   String get profileStateLabel {
+    if (isSimulated) return 'Simulated (Demo)';
     if (isFreshnessUnverified) return 'Data available — freshness unverified';
     if (isConnected && isStale) return 'Stale';
     if (isConnected) return 'Connected';
@@ -114,6 +125,7 @@ class Esp32DeviceSession {
   }
 
   String get statusLabel {
+    if (isSimulated) return 'Simulated (Demo)';
     if (isFreshnessUnverified) return 'Data available — freshness unverified';
     if (isConnected && isStale) return 'Stale (Heartbeat Delay)';
     switch (status) {
@@ -152,6 +164,8 @@ class Esp32Provider extends ChangeNotifier {
   static const String primaryDefaultDeviceId = 'SOLAR_001';
   static const String legacyPrimaryDeviceId = 'esp32_node_01';
   static const String primaryDefaultDeviceName = 'Solar Unit 01';
+  static const String demoDeviceId = 'DEMO_001';
+  static const String demoDeviceName = 'Demo Device (simulated)';
 
   // Multi-device & Firebase storage keys
   static const String _kDevicesJson = 'esp32.devices.v2';
@@ -172,7 +186,11 @@ class Esp32Provider extends ChangeNotifier {
   final SensorHistoryStore? _injectedPrimaryHistoryStore;
   final Duration _pollInterval;
   final Duration _baseReconnectDelay;
+  final DemoDataProvider _demo;
 
+  DataSourceMode _dataSourceMode = DataSourceMode.realHardware;
+  Esp32DeviceSession? _demoSession;
+  List<String> _resumePollingIds = const <String>[];
   final Map<String, Esp32DeviceSession> _sessions =
       <String, Esp32DeviceSession>{};
   final List<String> _deviceOrder = <String>[];
@@ -199,11 +217,13 @@ class Esp32Provider extends ChangeNotifier {
     SensorHistoryStore? historyStore,
     Duration pollInterval = const Duration(seconds: 4),
     Duration baseReconnectDelay = const Duration(seconds: 4),
+    DemoDataProvider? demoDataProvider,
   })  : _transport = transport ?? HttpEsp32Transport(),
         _firebaseService = firebaseService ?? HttpFirebaseRealtimeService(),
         _injectedPrimaryHistoryStore = historyStore,
         _pollInterval = pollInterval,
-        _baseReconnectDelay = baseReconnectDelay {
+        _baseReconnectDelay = baseReconnectDelay,
+        _demo = demoDataProvider ?? DemoDataProvider() {
     final initialDevice = const Esp32Device(
       id: primaryDefaultDeviceId,
       name: primaryDefaultDeviceName,
@@ -270,20 +290,25 @@ class Esp32Provider extends ChangeNotifier {
   // ── Multi-Device Accessors (`SOLAR_001`, `SOLAR_002`, `SOLAR_003`, …) ─────
 
   /// Ordered list of all registered ESP32 devices (supports 6–20+ units).
-  List<Esp32Device> get devices => _deviceOrder
+  /// In Demo Mode only the simulated device is listed.
+  List<Esp32Device> get devices => isDemoMode
+      ? <Esp32Device>[_demoSession!.device]
+      : _deviceOrder
       .map((id) => _sessions[id]?.device)
       .whereType<Esp32Device>()
       .toList(growable: false);
 
   /// Ordered list of all device sessions.
-  List<Esp32DeviceSession> get deviceSessions => _deviceOrder
+  List<Esp32DeviceSession> get deviceSessions => isDemoMode
+      ? <Esp32DeviceSession>[_demoSession!]
+      : _deviceOrder
       .map((id) => _sessions[id])
       .whereType<Esp32DeviceSession>()
       .toList(growable: false);
 
   /// Number of currently online ESP32 units.
   int get connectedDeviceCount =>
-      _sessions.values.where((s) => s.isConnected).length;
+      isDemoMode ? 0 : _sessions.values.where((s) => s.isConnected).length;
 
   int get onlineDeviceCount => connectedDeviceCount;
   int get offlineDeviceCount =>
@@ -310,10 +335,91 @@ class Esp32Provider extends ChangeNotifier {
   }
 
   /// Currently selected device ID for the main dashboard and detail screens.
-  String get selectedDeviceId => _selectedDeviceId;
+  String get selectedDeviceId =>
+      isDemoMode ? demoDeviceId : _selectedDeviceId;
+
+  // ── Data source (Real hardware vs. Demo) ──────────────────────────────────
+
+  DataSourceMode get dataSourceMode => _dataSourceMode;
+  bool get isDemoMode =>
+      _dataSourceMode == DataSourceMode.demo && _demoSession != null;
+
+  /// Switches between real hardware readings and clearly-labelled simulated
+  /// readings. Demo Mode stops every Firebase stream and local poller, keeps
+  /// the real sessions untouched, and never writes anything to Firebase. The
+  /// choice is intentionally **not persisted**: the app always starts in real
+  /// hardware mode.
+  Future<void> setDataSourceMode(DataSourceMode mode) async {
+    if (_disposed || mode == _dataSourceMode) return;
+    if (mode.isDemo) {
+      await _enterDemoMode();
+    } else {
+      _exitDemoMode();
+    }
+  }
+
+  Future<void> _enterDemoMode() async {
+    await stopFirebaseLiveStream();
+    _resumePollingIds = _sessions.entries
+        .where((e) => e.value.isPolling)
+        .map((e) => e.key)
+        .toList(growable: false);
+    for (final s in _sessions.values) {
+      s.cancelTimers();
+    }
+
+    final store =
+        SensorHistoryStore(deviceId: demoDeviceId, persistent: false);
+    store.seedInMemory(_demo.buildHistory());
+    final session = Esp32DeviceSession(
+      device: Esp32Device(
+        id: demoDeviceId,
+        name: demoDeviceName,
+        ownerUid: _boundCustomerUid,
+        ipAddress: 'simulated',
+        arrayZone: 'Simulated array',
+      ),
+      historyStore: store,
+    )..isSimulated = true;
+    _demoSession = session;
+    _dataSourceMode = DataSourceMode.demo;
+    _demo.start(_onDemoReading);
+    _notify();
+  }
+
+  void _exitDemoMode() {
+    _demo.stop();
+    _demoSession = null;
+    _dataSourceMode = DataSourceMode.realHardware;
+    if (_firebaseConfig.mode == TelemetryConnectionMode.firebaseRealtimeDb &&
+        _firebaseConfig.hasDatabaseUrl) {
+      unawaited(startFirebaseLiveStream());
+    }
+    for (final id in _resumePollingIds) {
+      if (_sessions.containsKey(id)) _startPollingFor(id);
+    }
+    _resumePollingIds = const <String>[];
+    _notify();
+  }
+
+  void _onDemoReading(SensorReading reading) {
+    final session = _demoSession;
+    if (_disposed || session == null || !_dataSourceMode.isDemo) return;
+    session
+      ..liveReading = reading
+      ..lastUpdated = reading.receivedAt
+      ..lastError = null
+      ..isStale = false
+      ..freshness = TelemetryFreshness.live
+      ..status = Esp32ConnectionStatus.connected;
+    unawaited(session.historyStore.append(reading));
+    _notify();
+  }
 
   /// Currently selected [Esp32DeviceSession].
   Esp32DeviceSession get selectedSession {
+    final demo = _demoSession;
+    if (_dataSourceMode == DataSourceMode.demo && demo != null) return demo;
     final existing = _sessions[_selectedDeviceId];
     if (existing != null) return existing;
     if (_deviceOrder.isNotEmpty) {
@@ -823,6 +929,12 @@ class Esp32Provider extends ChangeNotifier {
   /// listeners, and live sensor readings on logout while preserving persistent
   /// device records and [SensorHistoryStore] data in [SharedPreferences].
   Future<void> clearInMemorySessionOnLogout() async {
+    if (_dataSourceMode.isDemo) {
+      _demo.stop();
+      _demoSession = null;
+      _dataSourceMode = DataSourceMode.realHardware;
+      _resumePollingIds = const <String>[];
+    }
     await stopFirebaseLiveStream();
     for (final s in _sessions.values) {
       s.cancelTimers();
@@ -850,6 +962,7 @@ class Esp32Provider extends ChangeNotifier {
   /// Starts live Firebase Realtime Database streams (`SolarMonitoring/` first
   /// when configured, plus `/solar_system/live_data` / `/devices`) and handles errors safely.
   Future<void> startFirebaseLiveStream() async {
+    if (_dataSourceMode.isDemo) return;
     if (!_firebaseConfig.hasDatabaseUrl) return;
     final token = isAuthenticated ? _authSession!.idToken : null;
     final session = selectedSession;
@@ -940,6 +1053,12 @@ class Esp32Provider extends ChangeNotifier {
   /// Pushes all locally registered ESP32 devices (`SOLAR_001`, `SOLAR_002`, …)
   /// to `/devices/{deviceId}/metadata` in Firebase Realtime Database.
   Future<int> syncDevicesToFirebase() async {
+    if (_dataSourceMode.isDemo) {
+      throw const FirebaseServiceException(
+        'demo-mode',
+        'Demo Mode never writes to Firebase. Switch to Real hardware first.',
+      );
+    }
     if (!_firebaseConfig.isConfigured || !isAuthenticated) {
       throw const FirebaseServiceException(
         'unauthenticated',
@@ -1271,6 +1390,12 @@ class Esp32Provider extends ChangeNotifier {
     bool autoReconnect = true,
     bool selectAfterAdd = true,
   }) async {
+    if (_dataSourceMode.isDemo) {
+      throw const Esp32Exception(
+        Esp32ErrorType.invalidConfig,
+        'Switch to Real hardware mode to add a device. Demo Mode never writes to Firebase.',
+      );
+    }
     final nextNum = (_deviceOrder.length + 1).toString().padLeft(2, '0');
     final trimmedName =
         name.trim().isEmpty ? 'Solar Unit $nextNum' : name.trim();
@@ -1644,6 +1769,7 @@ class Esp32Provider extends ChangeNotifier {
   }
 
   Future<bool> _performDeviceFetch(String deviceId) async {
+    if (_dataSourceMode.isDemo) return false;
     final session = _sessions[deviceId];
     if (session == null) return false;
 
@@ -1694,6 +1820,7 @@ class Esp32Provider extends ChangeNotifier {
   Future<void> connect() => connectDevice(_selectedDeviceId);
 
   Future<void> connectDevice(String deviceId) async {
+    if (_dataSourceMode.isDemo) return;
     final resolved = _resolveId(deviceId);
     final session = _sessions[resolved];
     if (_disposed || session == null) return;
@@ -1748,6 +1875,10 @@ class Esp32Provider extends ChangeNotifier {
   Future<void> refresh() => refreshDevice(_selectedDeviceId);
 
   Future<void> refreshDevice(String deviceId) async {
+    if (_dataSourceMode.isDemo) {
+      _onDemoReading(_demo.nextReading());
+      return;
+    }
     final resolved = _resolveId(deviceId);
     final session = _sessions[resolved];
     if (_disposed || session == null) return;
@@ -1900,6 +2031,7 @@ class Esp32Provider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _demo.stop();
     _stalenessWatchdogTimer?.cancel();
     _firebaseStreamSub?.cancel();
     for (final s in _sessions.values) {

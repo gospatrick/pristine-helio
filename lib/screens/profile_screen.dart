@@ -6,6 +6,7 @@ import '../providers/cleaning_services_provider.dart';
 import '../providers/customer_auth_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/data_source_widgets.dart';
 import '../widgets/profile_card.dart';
 import '../widgets/section_header.dart';
 import 'add_device_pairing_screen.dart';
@@ -602,6 +603,14 @@ class ProfileScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 20),
+
+              // ── Data Source Mode (Real hardware vs. Demo data) ───────────
+              const SectionHeader(
+                title: 'Data Source Mode',
+                icon: Icons.swap_horiz_rounded,
+              ),
+              const DataSourceSelectorCard(),
               const SizedBox(height: 20),
 
               // ── Site Installation Details ────────────────────────────────
