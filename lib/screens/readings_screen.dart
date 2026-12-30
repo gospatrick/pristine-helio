@@ -30,7 +30,7 @@ class ReadingsScreen extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 900;
 
     return RefreshIndicator(
-      color: AppTheme.deepBurgundy,
+      color: AppTheme.primaryDarkBlue,
       backgroundColor: AppTheme.bgCard,
       onRefresh: () => esp32.refresh(),
       child: SingleChildScrollView(
@@ -45,10 +45,12 @@ class ReadingsScreen extends StatelessWidget {
                 if (esp32.isDemoMode) const DemoDataBanner(),
                 TelemetryStatusBanners(
                   ownershipBlockedNotice: esp32.ownershipBlockedNotice,
+                  quotaExceededNotice: esp32.quotaExceededNotice,
                   connectionError: session.lastError,
                   isConnected: session.isConnected,
                   isFreshnessUnverified: isFreshnessUnverified,
                   hasVerifiedLiveUpdates: session.hasVerifiedLiveUpdates,
+                  deviceHealthStatus: esp32.selectedHealthStatus,
                 ),
                 if (wide)
                   Row(
@@ -139,8 +141,8 @@ class ReadingsScreen extends StatelessWidget {
                     icon: const Icon(Icons.analytics_outlined, size: 18),
                     label: const Text('View Historical Analytics'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.deepBurgundy,
-                      side: const BorderSide(color: AppTheme.deepBurgundy),
+                      foregroundColor: AppTheme.primaryDarkBlue,
+                      side: const BorderSide(color: AppTheme.primaryDarkBlue),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                   ),

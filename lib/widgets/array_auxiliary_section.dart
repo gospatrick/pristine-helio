@@ -31,6 +31,8 @@ class ArrayAuxiliarySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final irradiance = reading?.solarIrradianceWm2;
+    final rawLight = reading?.lightIntensity;
+    final rawDust = reading?.dustLevel;
     final battV = reading?.batteryVoltage;
     final battI = reading?.batteryCurrent;
     final battPct = reading?.batteryPercentage;
@@ -38,12 +40,14 @@ class ArrayAuxiliarySection extends StatelessWidget {
         reading?.hasUnverifiedElectricalUnits ?? false;
     final powerKw = unverifiedElectrical ? null : reading?.effectivePowerKw;
 
-    final hasLight = irradiance != null;
+    final hasLight = irradiance != null || rawLight != null;
+    final hasDustSensor = rawDust != null;
     final hasBattery = battV != null || battPct != null;
 
     // Estimated soiling indicator derived strictly from verified power + irradiance.
     double? estSoilingLossPct;
-    if (!unverifiedElectrical &&
+    if (!hasDustSensor &&
+        !unverifiedElectrical &&
         irradiance != null &&
         irradiance >= 150 &&
         powerKw != null &&
@@ -55,15 +59,27 @@ class ArrayAuxiliarySection extends StatelessWidget {
       }
     }
 
-    final String lightValue =
-        hasLight ? '${irradiance.toStringAsFixed(0)} W/m²' : 'Unavailable';
-    final String lightCaption = hasLight
-        ? (irradiance >= 150 ? 'Daylight active' : 'Low light (<150 W/m²)')
-        : 'No irradiance sensor attached';
+    final String lightValue;
+    final String lightCaption;
+    if (irradiance != null) {
+      lightValue = '${irradiance.toStringAsFixed(0)} W/m²';
+      lightCaption =
+          irradiance >= 150 ? 'Daylight active' : 'Low light (<150 W/m²)';
+    } else if (rawLight != null) {
+      lightValue = '${rawLight.toStringAsFixed(0)} lux';
+      lightCaption = 'Measured by ESP32 light sensor';
+    } else {
+      lightValue = 'Unavailable';
+      lightCaption = 'No irradiance sensor attached';
+    }
 
     final String dustValue;
     final String dustCaption;
-    if (estSoilingLossPct != null) {
+    final bool hasDustValue = hasDustSensor || estSoilingLossPct != null;
+    if (hasDustSensor) {
+      dustValue = '${rawDust.toStringAsFixed(1)} µg/m³';
+      dustCaption = 'Measured by ESP32 dust sensor';
+    } else if (estSoilingLossPct != null) {
       dustValue = '${estSoilingLossPct.toStringAsFixed(0)}% est. loss';
       dustCaption = 'Estimated from yield vs irradiance (no dust sensor)';
     } else if (unverifiedElectrical) {
@@ -94,7 +110,7 @@ class ArrayAuxiliarySection extends StatelessWidget {
       batteryCaption = 'No battery sensor attached';
     }
 
-    final hasAny = hasLight || hasBattery || estSoilingLossPct != null;
+    final hasAny = hasLight || hasBattery || hasDustValue;
     final String badgeLabel;
     final StatusType badgeType;
     if (isSimulated) {
@@ -129,11 +145,11 @@ class ArrayAuxiliarySection extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: AppTheme.bgSubtle,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.warmBeige),
+                  border: Border.all(color: AppTheme.lightSkyBlue),
                 ),
                 child: const Icon(
                   Icons.tune_rounded,
-                  color: AppTheme.deepBurgundy,
+                  color: AppTheme.primaryDarkBlue,
                   size: 20,
                 ),
               ),
@@ -184,13 +200,13 @@ class ArrayAuxiliarySection extends StatelessWidget {
                 _AuxTile(
                   key: const Key('aux_dust_tile'),
                   icon: Icons.cleaning_services_outlined,
-                  iconColor: estSoilingLossPct != null
+                  iconColor: hasDustValue
                       ? AppTheme.accentOrange
                       : AppTheme.disabled,
                   label: 'DUST INDICATION',
                   value: dustValue,
                   caption: dustCaption,
-                  available: estSoilingLossPct != null,
+                  available: hasDustValue,
                 ),
                 _AuxTile(
                   key: const Key('aux_battery_tile'),

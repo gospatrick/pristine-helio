@@ -110,6 +110,7 @@ Widget _testApp({
       allowSampleCleaningProviders: allowSampleCleaningProviders,
       esp32PollInterval: pollInterval,
       autoLoadAuth: false,
+      autoFetchEnvironmental: false,
       child: const PristineHelioApp(requireAuthGate: false),
     );
 
@@ -128,8 +129,9 @@ Future<void> _pumpAnimated(
 }
 
 Future<void> _pumpPastSplash(WidgetTester tester) async {
-  // Completes the 2400ms animated solar splash sequence + 420ms fade-out.
-  await _pumpAnimated(tester, const Duration(milliseconds: 3000));
+  // Completes the 5000ms continuous sunrise sequence + 500ms freeze +
+  // 700ms unified slide-down exit = 6200ms total.
+  await _pumpAnimated(tester, const Duration(milliseconds: 6600));
 }
 
 void main() {
@@ -137,15 +139,24 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('AppTheme defines the Deep Burgundy, Warm Cream Beige, and Muted Sage Grey palette', () {
-    expect(AppTheme.deepBurgundy, const Color(0xFF590907));
-    expect(AppTheme.warmBeige, const Color(0xFFE8D2B5));
+  test('AppTheme defines the approved blue, sky, yellow, white, and sage palette', () {
+    expect(AppTheme.primaryDarkBlue, const Color(0xFF102A43));
+    expect(AppTheme.secondaryBlue, const Color(0xFF34516D));
+    expect(AppTheme.daylightBlue, const Color(0xFF87CEEB));
+    expect(AppTheme.lightSkyBlue, const Color(0xFFB8E3F5));
+    expect(AppTheme.veryLightSky, const Color(0xFFEAF7FF));
+    expect(AppTheme.sunriseYellow, const Color(0xFFFFD43B));
+    expect(AppTheme.pureWhite, const Color(0xFFFFFFFF));
     expect(AppTheme.sageGrey, const Color(0xFFA5A79B));
-    expect(AppTheme.bgDeep, const Color(0xFFF5F0E8));
+    expect(AppTheme.bgDeep, const Color(0xFFEAF7FF));
     expect(AppTheme.bgCard, const Color(0xFFFFFFFF));
-    expect(AppTheme.textPrimary, const Color(0xFF292824));
-    expect(AppTheme.textSecond, const Color(0xFF706E66));
-    expect(AppTheme.divider, const Color(0xFFDDD6C9));
+    expect(AppTheme.textPrimary, const Color(0xFF102A43));
+    expect(AppTheme.textSecond, const Color(0xFF34516D));
+    expect(AppTheme.divider, const Color(0xFFC5E1F2));
+    expect(AppTheme.accentSolar, AppTheme.sunriseYellow);
+    expect(AppTheme.accentAmber, AppTheme.secondaryBlue);
+    expect(AppTheme.accentOrange, AppTheme.secondaryBlue);
+    expect(AppTheme.accentRed, isNot(const Color(0xFF590907)));
   });
 
   testWidgets(
@@ -169,7 +180,7 @@ void main() {
 
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       expect(navBar, findsOneWidget);
-      for (final label in const ['Overview', 'Readings', 'Profile', 'Services']) {
+      for (final label in const ['Overview', 'Readings', 'Air Quality', 'Profile', 'Services']) {
         expect(find.descendant(of: navBar, matching: find.text(label)), findsOneWidget);
       }
       for (final removed in const ['Dashboard', 'Battery', 'Analytics', 'Maintenance', 'Devices', 'More']) {
@@ -268,7 +279,7 @@ void main() {
       final navBar = find.byKey(const Key('pristine_nav_bar'));
       expect(navBar, findsOneWidget);
       expect(find.byKey(const Key('pristine_nav_rail')), findsNothing);
-      for (final label in const ['Overview', 'Readings', 'Profile', 'Services']) {
+      for (final label in const ['Overview', 'Readings', 'Air Quality', 'Profile', 'Services']) {
         expect(find.descendant(of: navBar, matching: find.text(label)), findsOneWidget);
       }
 
@@ -614,7 +625,7 @@ void main() {
       final navRail = find.byKey(const Key('pristine_nav_rail'));
       expect(navRail, findsOneWidget);
       expect(find.byKey(const Key('pristine_nav_bar')), findsNothing);
-      for (final label in const ['Overview', 'Readings', 'Profile', 'Services']) {
+      for (final label in const ['Overview', 'Readings', 'Air Quality', 'Profile', 'Services']) {
         expect(find.descendant(of: navRail, matching: find.text(label)), findsOneWidget);
       }
 
@@ -662,26 +673,31 @@ void main() {
       expect(subtitleOpacity(), 0.0);
       expect(loaderOpacity(), 0.0);
 
-      // t = 300ms: sun stage active, panel/cells still building, branding hidden
-      await tester.pump(const Duration(milliseconds: 300));
+      // t = 1000ms: sunrise phase active, branding still hidden
+      await tester.pump(const Duration(milliseconds: 1000));
       expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
       expect(titleOpacity(), 0.0);
 
-      // t = 1200ms: staggered photovoltaic cells stage active, branding still hidden
-      await tester.pump(const Duration(milliseconds: 900));
+      // t = 2400ms: mid staggered solar cell pop-up phase, branding still hidden
+      await tester.pump(const Duration(milliseconds: 1400));
       expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
       expect(titleOpacity(), 0.0);
 
-      // t = 2400ms: panel complete, Pristine title, subtitle, and loading bar visible
-      await tester.pump(const Duration(milliseconds: 1200));
+      // t = 5000ms: 5s sequence complete, Pristine title, subtitle, and loading bar visible
+      await _pumpAnimated(tester, const Duration(milliseconds: 2600));
       expect(titleOpacity(), closeTo(1.0, 0.01));
       expect(subtitleOpacity(), closeTo(1.0, 0.01));
       expect(loaderOpacity(), closeTo(1.0, 0.01));
       expect(find.byKey(const Key('splash_brand_title')), findsOneWidget);
       expect(find.text('Solar Monitoring & Maintenance'), findsOneWidget);
 
-      // Fade completes (+500ms) and splash unmounts cleanly to reveal main workspace
-      await _pumpAnimated(tester, const Duration(milliseconds: 550));
+      // t = 5300ms: mid freeze state with unified colourful logo group still visible
+      await _pumpAnimated(tester, const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('startup_solar_splash')), findsOneWidget);
+      expect(find.byKey(const Key('splash_unified_logo_group')), findsOneWidget);
+
+      // t = 6600ms: unified slide-down + fade-out (700ms) complete and splash unmounts cleanly
+      await _pumpAnimated(tester, const Duration(milliseconds: 1300));
       expect(find.byKey(const Key('startup_solar_splash')), findsNothing);
       expect(find.byType(PristineBrandMark), findsWidgets);
       expect(find.text('Pristine'), findsOneWidget);
@@ -726,6 +742,7 @@ void main() {
         AppProviders(
           esp32Transport: _FakeEsp32Transport(),
           autoLoadAuth: true,
+          autoFetchEnvironmental: false,
           child: const PristineHelioApp(requireAuthGate: true),
         ),
       );

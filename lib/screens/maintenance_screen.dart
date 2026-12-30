@@ -241,7 +241,7 @@ class MaintenanceScreen extends StatelessWidget {
                   for (var i = 0; i < _checklistItems.length; i++)
                     CheckboxListTile(
                       dense: true,
-                      activeColor: AppTheme.deepBurgundy,
+                      activeColor: AppTheme.primaryDarkBlue,
                       value: settings.isChecklistStepDone(i),
                       onChanged: (_) => settings.toggleChecklistStep(i),
                       title: Text(
@@ -315,13 +315,13 @@ class MaintenanceScreen extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: AppTheme.warmBeige.withValues(alpha: 0.55),
+                            color: AppTheme.lightSkyBlue.withValues(alpha: 0.65),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Icon(
                             Icons.cleaning_services_rounded,
                             size: 16,
-                            color: AppTheme.deepBurgundy,
+                            color: AppTheme.primaryDarkBlue,
                           ),
                         ),
                         const SizedBox(width: 12),

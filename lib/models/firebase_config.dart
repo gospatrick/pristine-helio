@@ -44,6 +44,7 @@ class FirebaseProjectConfig {
       'https://pristine-helio-retrofit-default-rtdb.firebaseio.com';
   static const String defaultSolarMonitoringPath = '/SolarMonitoring';
   static const String defaultSolarMonitoringDeviceId = 'SOLAR_001';
+  static const String defaultDevicesRootPath = '/devices';
 
   static const String envProjectId = String.fromEnvironment(
     'FIREBASE_PROJECT_ID',
@@ -64,6 +65,9 @@ class FirebaseProjectConfig {
     defaultValue: defaultSolarMonitoringPath,
   );
   static const String defaultLiveDataPath = '/solar_system/live_data';
+  /// Default Spark free-tier history fetch limit (avoids downloading full archive).
+  static const int defaultHistoryQueryLimit = 60;
+  static const int defaultSparkStaleThresholdSeconds = 30;
 
   final TelemetryConnectionMode mode;
   final String projectId;
@@ -124,6 +128,10 @@ class FirebaseProjectConfig {
   bool get hasBackendFunctionsUrl =>
       normalizedFunctionsBaseUrl.startsWith('https://');
 
+  /// True when operating strictly within Firebase Spark no-cost services
+  /// (Firebase Auth + Realtime Database, zero Cloud Functions or Cloud Run).
+  bool get isSparkFreeTierMode => !hasBackendFunctionsUrl;
+
   bool get hasAppCheckToken => appCheckToken.trim().isNotEmpty;
 
   Uri buildFunctionUri(String functionName) {
@@ -154,6 +162,11 @@ class FirebaseProjectConfig {
   }
 
   bool get hasSolarMonitoringPath => normalizedSolarMonitoringPath.isNotEmpty;
+
+  String buildDeviceNodePath(String deviceId) {
+    final cleanId = deviceId.trim();
+    return '$defaultDevicesRootPath/${cleanId.isEmpty ? defaultSolarMonitoringDeviceId : cleanId}';
+  }
 
   String get normalizedDatabaseUrl {
     final trimmed = databaseUrl.trim();

@@ -15,7 +15,12 @@ class FirebaseDeviceEvent {
   final String deviceId; // e.g. 'SOLAR_001', 'SOLAR_002', 'SOLAR_003'
   final String? displayName;
   final String? arrayZone;
+  final String? deviceModel;
   final String? hardwareMac;
+  final String? factoryMac;
+  final String? chipModel;
+  final int? chipRevision;
+  final bool? stationMacVerified;
   final String? firmwareVersion;
   final String? status; // 'online' | 'offline' | 'stale' | custom status
   final String? systemStatus; // Display status from `/solar_system/live_data/status`
@@ -25,8 +30,11 @@ class FirebaseDeviceEvent {
   final SensorReading? reading;
   final bool isLiveDataSnapshot;
   final bool isSolarMonitoringSnapshot;
+  final bool isDeviceNodeSnapshot;
+  final bool hasExplicitTimestamp;
   final bool freshnessVerified;
   final bool isAuthOrPermissionError;
+  final bool isQuotaExceededError;
   final String? connectionError;
   final DateTime receivedAt;
 
@@ -34,7 +42,12 @@ class FirebaseDeviceEvent {
     required this.deviceId,
     this.displayName,
     this.arrayZone,
+    this.deviceModel,
     this.hardwareMac,
+    this.factoryMac,
+    this.chipModel,
+    this.chipRevision,
+    this.stationMacVerified,
     this.firmwareVersion,
     this.status,
     this.systemStatus,
@@ -44,8 +57,11 @@ class FirebaseDeviceEvent {
     this.reading,
     this.isLiveDataSnapshot = false,
     this.isSolarMonitoringSnapshot = false,
+    this.isDeviceNodeSnapshot = false,
+    this.hasExplicitTimestamp = false,
     this.freshnessVerified = true,
     this.isAuthOrPermissionError = false,
+    this.isQuotaExceededError = false,
     this.connectionError,
     required this.receivedAt,
   });
@@ -56,6 +72,17 @@ class FirebaseServiceException implements Exception {
   final String message;
 
   const FirebaseServiceException(this.code, this.message);
+
+  bool get isQuotaExceeded {
+    final c = code.trim().toLowerCase();
+    return c == 'quota-exceeded' ||
+        c == 'stream-http-429' ||
+        c == 'stream-http-402' ||
+        c == 'stream-http-503' ||
+        c == 'http-429' ||
+        c == 'http-402' ||
+        c == 'http-503';
+  }
 
   @override
   String toString() => 'FirebaseServiceException($code): $message';
@@ -109,7 +136,7 @@ abstract class FirebaseRealtimeService {
     required FirebaseProjectConfig config,
     required String idToken,
     required String deviceId,
-    int limitToLast = 500,
+    int limitToLast = FirebaseProjectConfig.defaultHistoryQueryLimit,
   });
 
   /// Opens a live Firebase Realtime Database Server-Sent Events (`text/event-stream`)
@@ -125,6 +152,19 @@ abstract class FirebaseRealtimeService {
 
   bool get isSolarMonitoringStreaming;
 
+  bool get isDeviceNodeStreaming;
+
+  /// Opens a dedicated read-only Firebase RTDB SSE stream on
+  /// `/devices/{deviceId}.json` to receive real-time `put`/`patch` updates for
+  /// `metadata`, `latest`, `sensorData`, `telemetry`, `status`, and `user_devices`.
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  });
+
+  Future<void> stopDeviceNodeStream();
+
   /// Opens a dedicated read-only Firebase RTDB SSE stream on `config.normalizedSolarMonitoringPath`
   /// (default `/SolarMonitoring`) mapping nested DS18B20/INA226/SHT31 sensors to [deviceId].
   Future<void> startSolarMonitoringStream({
@@ -133,6 +173,17 @@ abstract class FirebaseRealtimeService {
   });
 
   Future<void> stopSolarMonitoringStream();
+
+  /// Parses a `/devices/{deviceId}` SSE snapshot or child `put`/`patch` event
+  /// covering `metadata`, `latest`, `sensorData`, `telemetry`, and `status`.
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  });
 
   /// Parses a `/devices` or `/devices/{deviceId}` JSON tree into discrete
   /// [FirebaseDeviceEvent]s (one per unique ESP32 device ID).
@@ -182,6 +233,18 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   PlatformSseHandle? _solarSseHandle;
   bool _solarStreaming = false;
 
+  PlatformSseHandle? _deviceNodeSseHandle;
+  PlatformSseHandle? _rootSensorDataSseHandle;
+  bool _deviceNodeStreaming = false;
+  String _deviceNodeTargetId =
+      FirebaseProjectConfig.defaultSolarMonitoringDeviceId;
+  final Map<String, dynamic> _deviceNodeCache = <String, dynamic>{};
+  final Map<String, dynamic> _rootSensorDataCache = <String, dynamic>{};
+  bool _deviceNodeInitialReceived = false;
+  bool _rootSensorDataInitialReceived = false;
+  String? _lastDeviceTelemetryFingerprint;
+  bool _hasObservedLiveDeviceChange = false;
+
   bool _disposed = false;
 
   @override
@@ -192,6 +255,9 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
 
   @override
   bool get isSolarMonitoringStreaming => _solarStreaming;
+
+  @override
+  bool get isDeviceNodeStreaming => _deviceNodeStreaming;
 
   @override
   Future<FirebaseAuthSession> signInWithEmailPassword({
@@ -300,6 +366,11 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   Future<void> signOut() async {
     await stopRealtimeStream();
     await stopSolarMonitoringStream();
+    await stopDeviceNodeStream();
+    _deviceNodeCache.clear();
+    _rootSensorDataCache.clear();
+    _lastDeviceTelemetryFingerprint = null;
+    _hasObservedLiveDeviceChange = false;
   }
 
   @override
@@ -327,6 +398,15 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
         throw const FirebaseServiceException(
           'permission-denied',
           'Firebase Security Rules denied read access. Sign in with an authorized account.',
+        );
+      }
+      if (resp.statusCode == 429 ||
+          resp.statusCode == 402 ||
+          resp.statusCode == 503) {
+        throw FirebaseServiceException(
+          'quota-exceeded',
+          'Firebase Spark free-tier quota exceeded (HTTP ${resp.statusCode}). '
+          'Cached readings, Open-Meteo weather/AQI, and Local HTTP fallback remain available.',
         );
       }
       if (resp.statusCode != 200) {
@@ -372,8 +452,12 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
       body: jsonEncode({
         'device_id': device.id,
         'name': device.name,
+        'board_model': device.deviceModel,
         'array_zone': device.normalizedArrayZone,
-        if (device.hardwareMac != null) 'hardware_mac': device.hardwareMac,
+        if (Esp32Device.isValidMacAddress(device.hardwareMac))
+          'hardware_mac': Esp32Device.normalizeMacAddress(device.hardwareMac),
+        if (Esp32Device.isValidMacAddress(device.factoryMac))
+          'factory_mac': Esp32Device.normalizeMacAddress(device.factoryMac),
         if (device.firmwareVersion != null)
           'firmware_version': device.firmwareVersion,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -404,22 +488,42 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     required FirebaseProjectConfig config,
     required String idToken,
     required String deviceId,
-    int limitToLast = 500,
+    int limitToLast = FirebaseProjectConfig.defaultHistoryQueryLimit,
   }) async {
     if (!config.isConfigured) return const <SensorReading>[];
+    final safeLimit = limitToLast.clamp(1, 200);
+    // Uses `orderBy="$key"` + `limitToLast` so Spark deployments never download
+    // the entire archive and do not require custom `.indexOn` security rules.
     final uri = config.buildDatabaseRestUri(
       '/history/$deviceId',
       idToken: idToken,
       query: {
-        'orderBy': '"received_at"',
-        'limitToLast': '$limitToLast',
+        'orderBy': r'"$key"',
+        'limitToLast': '$safeLimit',
       },
     );
+    return _fetchDeviceHistoryFromUri(uri);
+  }
+
+  @visibleForTesting
+  Future<List<SensorReading>> debugFetchDeviceHistoryAtUri(Uri uri) =>
+      _fetchDeviceHistoryFromUri(uri);
+
+  Future<List<SensorReading>> _fetchDeviceHistoryFromUri(Uri uri) async {
     final resp = await performPlatformHttp(
       method: 'GET',
       uri: uri,
       timeout: const Duration(seconds: 6),
     );
+    if (resp.statusCode == 429 ||
+        resp.statusCode == 402 ||
+        resp.statusCode == 503) {
+      throw FirebaseServiceException(
+        'quota-exceeded',
+        'Firebase Spark free-tier quota exceeded while loading history (HTTP ${resp.statusCode}). '
+        'Local cached history remains intact.',
+      );
+    }
     if (resp.statusCode != 200) {
       return const <SensorReading>[];
     }
@@ -432,7 +536,14 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
       if (entry is Map<String, dynamic>) {
         try {
           samples.add(SensorReading.fromJson(entry));
-        } catch (_) {}
+        } catch (_) {
+          try {
+            final parsed = SensorReading.fromFirebaseDeviceTelemetry(entry);
+            if (parsed.activeChannelCount > 0) {
+              samples.add(parsed);
+            }
+          } catch (_) {}
+        }
       }
     }
     samples.sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
@@ -490,6 +601,15 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
       );
       _streaming = true;
     } on PlatformHttpException catch (e) {
+      if (e.message == 'HTTP 429' ||
+          e.message == 'HTTP 402' ||
+          e.message == 'HTTP 503') {
+        throw FirebaseServiceException(
+          'quota-exceeded',
+          'Firebase Spark free-tier quota exceeded ($livePath, ${e.message}). '
+          'Live stream paused; cached data and Open-Meteo remain available.',
+        );
+      }
       if (e.message.startsWith('HTTP ')) {
         final code = e.message.substring(5).trim();
         throw FirebaseServiceException(
@@ -739,26 +859,16 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     }
 
     final subKey = segments[1].trim().toLowerCase();
-    if (subKey == 'telemetry' && data is Map<String, dynamic>) {
+    if ((subKey == 'telemetry' ||
+            subKey == 'latest' ||
+            subKey == 'sensordata' ||
+            subKey == 'status' ||
+            subKey == 'metadata') &&
+        data is Map<String, dynamic>) {
+      final canonicalKey = segments[1].trim();
       final parsed = _parseSingleDeviceNode(
         deviceId,
-        {'telemetry': data},
-        now,
-      );
-      return parsed == null ? const [] : [parsed];
-    }
-    if (subKey == 'status' && data is Map<String, dynamic>) {
-      final parsed = _parseSingleDeviceNode(
-        deviceId,
-        {'status': data},
-        now,
-      );
-      return parsed == null ? const [] : [parsed];
-    }
-    if (subKey == 'metadata' && data is Map<String, dynamic>) {
-      final parsed = _parseSingleDeviceNode(
-        deviceId,
-        {'metadata': data},
+        {canonicalKey: data},
         now,
       );
       return parsed == null ? const [] : [parsed];
@@ -767,29 +877,149 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     return const <FirebaseDeviceEvent>[];
   }
 
+  /// Extracts the newest telemetry map + timestamp from a `/devices/{deviceId}`
+  /// cache containing any combination of `latest`, `sensorData`, `telemetry`,
+  /// and optional companion root `/sensorData` ([rootSensorData]).
+  ({Map<dynamic, dynamic> map, DateTime? timestamp})? _selectDeviceTelemetry(
+    Map<dynamic, dynamic> node, {
+    Map<dynamic, dynamic>? rootSensorData,
+  }) {
+    final candidates = <({Map<dynamic, dynamic> map, DateTime? ts, int priority})>[];
+
+    DateTime? extractTs(Map<dynamic, dynamic> m) =>
+        SensorReading.parseFirebaseTimestamp(
+          m['last_seen'] ??
+              m['lastSeen'] ??
+              m['heartbeat_utc'] ??
+              m['heartbeatUtc'] ??
+              m['timestamp'] ??
+              m['timestamp_ms'] ??
+              m['timestampMs'] ??
+              m['received_at'] ??
+              m['receivedAt'] ??
+              m['updated_at'] ??
+              m['updatedAt'] ??
+              m['ts'],
+        );
+
+    void collectSensorDataMap(Map<dynamic, dynamic> sd, int priority) {
+      if (sd.isEmpty) return;
+      final hasChildMaps = sd.values.any((v) => v is Map);
+      if (hasChildMaps) {
+        ({Map<dynamic, dynamic> map, DateTime? ts, String key})? newestChild;
+        for (final entry in sd.entries) {
+          final v = entry.value;
+          if (v is! Map || v.isEmpty) continue;
+          final childKey = entry.key.toString();
+          final childTs = extractTs(v);
+          if (newestChild == null) {
+            newestChild = (map: v, ts: childTs, key: childKey);
+          } else if (childTs != null && newestChild.ts != null) {
+            if (childTs.isAfter(newestChild.ts!)) {
+              newestChild = (map: v, ts: childTs, key: childKey);
+            }
+          } else if (childTs != null && newestChild.ts == null) {
+            newestChild = (map: v, ts: childTs, key: childKey);
+          } else if (childTs == null &&
+              newestChild.ts == null &&
+              childKey.compareTo(newestChild.key) > 0) {
+            newestChild = (map: v, ts: null, key: childKey);
+          }
+        }
+        if (newestChild != null) {
+          candidates.add(
+            (map: newestChild.map, ts: newestChild.ts, priority: priority),
+          );
+        }
+      } else {
+        candidates.add((map: sd, ts: extractTs(sd), priority: priority));
+      }
+    }
+
+    final latest = node['latest'];
+    if (latest is Map && latest.isNotEmpty) {
+      candidates.add((map: latest, ts: extractTs(latest), priority: 4));
+    }
+
+    final sensorData = node['sensorData'];
+    if (sensorData is Map && sensorData.isNotEmpty) {
+      collectSensorDataMap(sensorData, 3);
+    }
+
+    final telemetry = node['telemetry'];
+    if (telemetry is Map && telemetry.isNotEmpty) {
+      candidates.add((map: telemetry, ts: extractTs(telemetry), priority: 2));
+    }
+
+    if (rootSensorData != null && rootSensorData.isNotEmpty) {
+      collectSensorDataMap(rootSensorData, 1);
+    }
+
+    if (candidates.isEmpty) return null;
+
+    candidates.sort((a, b) {
+      if (a.ts != null && b.ts != null) {
+        final cmp = b.ts!.compareTo(a.ts!);
+        if (cmp != 0) return cmp;
+      } else if (a.ts != null && b.ts == null) {
+        return -1;
+      } else if (a.ts == null && b.ts != null) {
+        return 1;
+      }
+      return b.priority.compareTo(a.priority);
+    });
+
+    final chosen = candidates.first;
+    return (map: chosen.map, timestamp: chosen.ts);
+  }
+
   FirebaseDeviceEvent? _parseSingleDeviceNode(
     String deviceId,
     Map<String, dynamic> node,
-    DateTime now,
-  ) {
-    final meta = node['metadata'] is Map<String, dynamic>
-        ? node['metadata'] as Map<String, dynamic>
+    DateTime now, {
+    Map<dynamic, dynamic>? rootSensorData,
+  }) {
+    final hasMetadataChild = node['metadata'] is Map;
+    final meta = hasMetadataChild
+        ? Map<String, dynamic>.from(node['metadata'] as Map)
         : node;
-    final statusMap = node['status'] is Map<String, dynamic>
-        ? node['status'] as Map<String, dynamic>
+    final statusMap = node['status'] is Map
+        ? Map<String, dynamic>.from(node['status'] as Map)
         : null;
-    final telemetryMap = node['telemetry'] is Map<String, dynamic>
-        ? node['telemetry'] as Map<String, dynamic>
-        : (node.containsKey('temperature') ||
+    final selectedTel = _selectDeviceTelemetry(
+      node,
+      rootSensorData: rootSensorData,
+    );
+    final telemetryMap = selectedTel?.map ??
+        ((node.containsKey('temperature') ||
                 node.containsKey('ambient_temperature') ||
-                node.containsKey('humidity')
+                node.containsKey('ambientTemp') ||
+                node.containsKey('humidity') ||
+                node.containsKey('voltage_v') ||
+                node.containsKey('voltage'))
             ? node
             : null);
 
     final displayName =
         ((meta['name'] ?? meta['display_name']) as String?)?.trim();
     final arrayZone = (meta['array_zone'] as String?)?.trim();
-    final hardwareMac = (meta['hardware_mac'] as String?)?.trim();
+    final deviceModel = ((meta['board_model'] ??
+                meta['device_model'] ??
+                meta['deviceModel'] ??
+                node['deviceModel']) as String?)
+            ?.trim();
+    final hardwareMac =
+        Esp32Device.normalizeMacAddress(meta['hardware_mac']?.toString());
+    final factoryMac =
+        Esp32Device.normalizeMacAddress(meta['factory_mac']?.toString());
+    final chipModel = (meta['chip_model'] as String?)?.trim();
+    final rawChipRev = meta['chip_revision'];
+    final chipRevision = rawChipRev is int
+        ? rawChipRev
+        : int.tryParse('${rawChipRev ?? ''}');
+    final stationMacVerified = meta.containsKey('station_mac_verified')
+        ? (meta['station_mac_verified'] == true && hardwareMac != null)
+        : null;
     final firmwareVersion = (meta['firmware_version'] as String?)?.trim();
 
     String? stateStr = (statusMap?['state'] ?? statusMap?['status']) as String?;
@@ -800,25 +1030,51 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
         ? statusMap!['rssi_dbm'] as int
         : null;
 
-    DateTime? lastSeen;
-    final rawLastSeen =
-        statusMap?['last_seen'] ?? telemetryMap?['timestamp'] ?? telemetryMap?['received_at'];
-    if (rawLastSeen is String) {
-      lastSeen = DateTime.tryParse(rawLastSeen);
-    } else if (rawLastSeen is int) {
-      lastSeen = DateTime.fromMillisecondsSinceEpoch(
-        rawLastSeen > 10000000000 ? rawLastSeen : rawLastSeen * 1000,
-      );
-    }
+    // Hardware heartbeat timestamps: note that `metadata.updated_at` is written
+    // by Flutter metadata sync and is intentionally NOT treated as an ESP32 heartbeat.
+    final metadataHeartbeat = hasMetadataChild
+        ? SensorReading.parseFirebaseTimestamp(
+            meta['last_seen'] ??
+                meta['lastSeen'] ??
+                meta['heartbeat_utc'] ??
+                meta['heartbeatUtc'],
+          )
+        : null;
+    final statusLastSeen = SensorReading.parseFirebaseTimestamp(
+      statusMap?['last_seen'] ??
+          statusMap?['lastSeen'] ??
+          statusMap?['updated_at'],
+    );
+    final telTimestamp = selectedTel?.timestamp ??
+        SensorReading.parseFirebaseTimestamp(
+          telemetryMap?['last_seen'] ??
+              telemetryMap?['lastSeen'] ??
+              telemetryMap?['timestamp'] ??
+              telemetryMap?['timestamp_ms'] ??
+              telemetryMap?['timestampMs'] ??
+              telemetryMap?['received_at'] ??
+              telemetryMap?['updated_at'] ??
+              telemetryMap?['ts'],
+        );
+    final candidatesTs = <DateTime>[
+      if (metadataHeartbeat != null) metadataHeartbeat,
+      if (telTimestamp != null) telTimestamp,
+      if (statusLastSeen != null) statusLastSeen,
+    ]..sort((a, b) => b.compareTo(a));
+    final lastSeen = candidatesTs.isNotEmpty ? candidatesTs.first : null;
+    final hasExplicitTs = lastSeen != null;
 
     SensorReading? reading;
     if (telemetryMap != null) {
       try {
-        reading = SensorReading.fromJson(
+        final parsed = SensorReading.fromFirebaseDeviceTelemetry(
           telemetryMap,
           receivedAt: lastSeen ?? now,
         );
-        stateStr ??= 'online';
+        if (parsed.activeChannelCount > 0) {
+          reading = parsed;
+          stateStr ??= 'online';
+        }
       } catch (_) {
         reading = null;
       }
@@ -828,13 +1084,19 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
       deviceId: deviceId,
       displayName: displayName,
       arrayZone: arrayZone,
+      deviceModel: deviceModel,
       hardwareMac: hardwareMac,
+      factoryMac: factoryMac,
+      chipModel: chipModel,
+      chipRevision: chipRevision,
+      stationMacVerified: stationMacVerified,
       firmwareVersion: firmwareVersion,
       status: stateStr?.trim().toLowerCase(),
       localIp: localIp,
       rssiDbm: rssiDbm,
       lastSeen: lastSeen ?? reading?.receivedAt,
       reading: reading,
+      hasExplicitTimestamp: hasExplicitTs,
       receivedAt: now,
     );
   }
@@ -924,6 +1186,15 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
           'Firebase authentication or security rules denied read access to $solarPath (${e.message}).',
         );
       }
+      if (e.message == 'HTTP 429' ||
+          e.message == 'HTTP 402' ||
+          e.message == 'HTTP 503') {
+        throw FirebaseServiceException(
+          'quota-exceeded',
+          'Firebase Spark free-tier quota exceeded ($solarPath, ${e.message}). '
+          'Live stream paused; cached data and Open-Meteo remain available.',
+        );
+      }
       if (e.message.startsWith('HTTP ')) {
         final code = e.message.substring(5).trim();
         throw FirebaseServiceException(
@@ -1011,6 +1282,470 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
   }
 
   @override
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  }) async {
+    await stopDeviceNodeStream();
+    if (!config.hasDatabaseUrl) return;
+
+    final primaryId = config.solarMonitoringDeviceId.trim().isNotEmpty
+        ? config.solarMonitoringDeviceId.trim()
+        : FirebaseProjectConfig.defaultSolarMonitoringDeviceId;
+    final cleanId = deviceId.trim().isNotEmpty ? deviceId.trim() : primaryId;
+    final devicePath = config.buildDeviceNodePath(cleanId);
+    final uri = config.buildDatabaseRestUri(devicePath, idToken: idToken);
+    final companionRootSensorDataUri = cleanId == primaryId
+        ? config.buildDatabaseRestUri('/sensorData', idToken: idToken)
+        : null;
+    await _startDeviceNodeStreamAtUri(
+      uri,
+      deviceId: cleanId,
+      devicePath: devicePath,
+      companionRootSensorDataUri: companionRootSensorDataUri,
+    );
+  }
+
+  @visibleForTesting
+  Future<void> debugStartDeviceNodeStreamAtUri(
+    Uri uri, {
+    String deviceId = FirebaseProjectConfig.defaultSolarMonitoringDeviceId,
+    String devicePath = '/devices/SOLAR_001',
+    Uri? companionRootSensorDataUri,
+  }) async {
+    await stopDeviceNodeStream();
+    await _startDeviceNodeStreamAtUri(
+      uri,
+      deviceId: deviceId,
+      devicePath: devicePath,
+      companionRootSensorDataUri: companionRootSensorDataUri,
+    );
+  }
+
+  Future<void> _startDeviceNodeStreamAtUri(
+    Uri uri, {
+    required String deviceId,
+    required String devicePath,
+    Uri? companionRootSensorDataUri,
+  }) async {
+    if (_deviceNodeTargetId != deviceId) {
+      _deviceNodeCache.clear();
+      _rootSensorDataCache.clear();
+      _lastDeviceTelemetryFingerprint = null;
+      _hasObservedLiveDeviceChange = false;
+    }
+    _deviceNodeTargetId = deviceId;
+    _deviceNodeInitialReceived = false;
+    _rootSensorDataInitialReceived = false;
+
+    try {
+      _deviceNodeSseHandle = await openPlatformSse(
+        uri: uri,
+        connectTimeout: _sseConnectTimeout,
+        maxRedirects: _maxSseRedirects,
+        onEvent: (eventName, rawData) {
+          if (_disposed) return;
+          final evName = eventName.toLowerCase();
+          if ((evName == 'put' || evName == 'patch') && rawData.isNotEmpty) {
+            _handleDeviceNodeSseJsonPayload(rawData, isPatch: evName == 'patch');
+          } else if (evName == 'cancel' || evName == 'auth_revoked') {
+            _deviceNodeStreaming = false;
+            _emitDeviceNodeStreamError(
+              'Firebase Realtime Database revoked read access to $devicePath (authentication expired or permission denied).',
+              isAuthError: true,
+            );
+          }
+        },
+        onError: (Object error) {
+          _deviceNodeStreaming = false;
+          final msg = error.toString().toLowerCase();
+          final isQuota = msg.contains('429') ||
+              msg.contains('402') ||
+              msg.contains('quota') ||
+              msg.contains('bandwidth');
+          if (_rootSensorDataSseHandle == null || isQuota) {
+            _emitDeviceNodeStreamError(
+              isQuota
+                  ? 'Firebase Spark free-tier quota exceeded ($devicePath). Cached data and Open-Meteo remain available.'
+                  : 'Firebase stream ($devicePath) interrupted: $error',
+              isQuotaError: isQuota,
+            );
+          }
+        },
+        onDone: () {
+          final wasStreaming = _deviceNodeStreaming;
+          _deviceNodeStreaming = _rootSensorDataSseHandle != null;
+          if (wasStreaming && !_deviceNodeStreaming && !_disposed) {
+            _emitDeviceNodeStreamError(
+              'Firebase stream ($devicePath) disconnected.',
+            );
+          }
+        },
+      );
+      _deviceNodeStreaming = true;
+    } on PlatformHttpException catch (e) {
+      if (e.message == 'HTTP 401' || e.message == 'HTTP 403') {
+        throw FirebaseServiceException(
+          'permission-denied',
+          'Firebase authentication or security rules denied read access to $devicePath (${e.message}).',
+        );
+      }
+      if (e.message == 'HTTP 429' ||
+          e.message == 'HTTP 402' ||
+          e.message == 'HTTP 503') {
+        throw FirebaseServiceException(
+          'quota-exceeded',
+          'Firebase Spark free-tier quota exceeded ($devicePath, ${e.message}). '
+          'Live stream paused; cached readings, Open-Meteo weather/AQI, and Local HTTP fallback remain available.',
+        );
+      }
+      if (e.message.startsWith('HTTP ')) {
+        final code = e.message.substring(5).trim();
+        throw FirebaseServiceException(
+          'stream-http-$code',
+          'Firebase stream ($devicePath) rejected with HTTP $code.',
+        );
+      }
+      throw FirebaseServiceException(
+        'stream-network-error',
+        'Unable to connect to Firebase stream ($devicePath): ${e.message}',
+      );
+    } on FirebaseServiceException {
+      rethrow;
+    } catch (e) {
+      throw FirebaseServiceException(
+        'stream-network-error',
+        'Unable to connect to Firebase stream ($devicePath): $e',
+      );
+    }
+
+    if (companionRootSensorDataUri != null) {
+      try {
+        _rootSensorDataSseHandle = await openPlatformSse(
+          uri: companionRootSensorDataUri,
+          connectTimeout: _sseConnectTimeout,
+          maxRedirects: _maxSseRedirects,
+          onEvent: (eventName, rawData) {
+            if (_disposed) return;
+            final evName = eventName.toLowerCase();
+            if ((evName == 'put' || evName == 'patch') && rawData.isNotEmpty) {
+              _handleRootSensorDataSseJsonPayload(
+                rawData,
+                isPatch: evName == 'patch',
+              );
+            }
+          },
+          onError: (_) {
+            _rootSensorDataSseHandle = null;
+          },
+          onDone: () {
+            _rootSensorDataSseHandle = null;
+          },
+        );
+      } catch (_) {
+        // Non-fatal if root `/sensorData` is absent or restricted once
+        // firmware migrates exclusively to `/devices/SOLAR_001/latest`.
+        _rootSensorDataSseHandle = null;
+      }
+    }
+  }
+
+  void _emitDeviceNodeStreamError(
+    String message, {
+    bool isAuthError = false,
+    bool isQuotaError = false,
+  }) {
+    if (_disposed) return;
+    _streamController.add(
+      FirebaseDeviceEvent(
+        deviceId: _deviceNodeTargetId,
+        isDeviceNodeSnapshot: true,
+        freshnessVerified: false,
+        isAuthOrPermissionError: isAuthError,
+        isQuotaExceededError: isQuotaError,
+        connectionError: message,
+        receivedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  void _handleDeviceNodeSseJsonPayload(String rawJson, {bool isPatch = false}) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) return;
+      final path = (decoded['path'] as String?) ?? '/';
+      final data = decoded['data'];
+      final isFirst = !_deviceNodeInitialReceived;
+      _deviceNodeInitialReceived = true;
+      final events = parseDeviceNodeTree(
+        _deviceNodeTargetId,
+        path,
+        data,
+        isPatch: isPatch,
+        isInitial: isFirst,
+      );
+      for (final ev in events) {
+        if (!_disposed) {
+          _streamController.add(ev);
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[FirebaseRealtimeService] Ignored device SSE frame: $e');
+      }
+    }
+  }
+
+  void _applyPatchToCache(
+    Map<String, dynamic> target,
+    List<String> segments,
+    dynamic data, {
+    required bool isPatch,
+  }) {
+    if (segments.isEmpty) {
+      if (data == null) {
+        target.clear();
+      } else if (data is Map) {
+        if (!isPatch) target.clear();
+        for (final entry in data.entries) {
+          target[entry.key.toString()] = _cloneJsonValue(entry.value);
+        }
+      }
+      return;
+    }
+
+    Map<String, dynamic> cursor = target;
+    for (var i = 0; i < segments.length - 1; i++) {
+      final key = segments[i];
+      final existing = cursor[key];
+      if (existing is Map<String, dynamic>) {
+        cursor = existing;
+      } else if (existing is Map) {
+        final promoted = Map<String, dynamic>.from(existing);
+        cursor[key] = promoted;
+        cursor = promoted;
+      } else {
+        if (data == null) return;
+        final created = <String, dynamic>{};
+        cursor[key] = created;
+        cursor = created;
+      }
+    }
+
+    final leaf = segments.last;
+    if (data == null) {
+      cursor.remove(leaf);
+      return;
+    }
+    if (isPatch && data is Map && cursor[leaf] is Map) {
+      final existing = Map<String, dynamic>.from(cursor[leaf] as Map);
+      for (final entry in data.entries) {
+        if (entry.value == null) {
+          existing.remove(entry.key.toString());
+        } else {
+          existing[entry.key.toString()] = _cloneJsonValue(entry.value);
+        }
+      }
+      cursor[leaf] = existing;
+    } else {
+      cursor[leaf] = _cloneJsonValue(data);
+    }
+  }
+
+  dynamic _cloneJsonValue(dynamic value) {
+    if (value is Map) {
+      return Map<String, dynamic>.fromEntries(
+        value.entries.map(
+          (e) => MapEntry(e.key.toString(), _cloneJsonValue(e.value)),
+        ),
+      );
+    }
+    if (value is List) {
+      return value.map(_cloneJsonValue).toList();
+    }
+    return value;
+  }
+
+  void _handleRootSensorDataSseJsonPayload(
+    String rawJson, {
+    bool isPatch = false,
+  }) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) return;
+      final path = (decoded['path'] as String?) ?? '/';
+      final data = decoded['data'];
+      final isFirst = !_rootSensorDataInitialReceived;
+      _rootSensorDataInitialReceived = true;
+
+      final segments = path
+          .trim()
+          .split('/')
+          .where((s) => s.trim().isNotEmpty)
+          .toList();
+      _applyPatchToCache(
+        _rootSensorDataCache,
+        segments,
+        data,
+        isPatch: isPatch,
+      );
+
+      final events = _evaluateCachedDeviceNode(
+        _deviceNodeTargetId,
+        DateTime.now(),
+        isInitial: isFirst,
+      );
+      for (final ev in events) {
+        if (!_disposed) {
+          _streamController.add(ev);
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[FirebaseRealtimeService] Ignored root /sensorData SSE frame: $e');
+      }
+    }
+  }
+
+  String _fingerprintReading(
+    SensorReading? reading,
+    DateTime? explicitHeartbeatTs,
+    Map<dynamic, dynamic>? rawSampleCounterSource,
+  ) {
+    if (reading == null) return '';
+    final sampleCounter = rawSampleCounterSource?['sampleTimeMs'] ??
+        rawSampleCounterSource?['updatedMillis'] ??
+        rawSampleCounterSource?['seq'] ??
+        '';
+    return [
+      reading.panelVoltage?.toStringAsFixed(4) ?? '',
+      reading.panelCurrent?.toStringAsFixed(6) ?? '',
+      reading.powerWatts?.toStringAsFixed(4) ?? '',
+      reading.ambientTemperature?.toStringAsFixed(3) ?? '',
+      reading.humidity?.toStringAsFixed(3) ?? '',
+      reading.panelTemperature?.toStringAsFixed(3) ?? '',
+      reading.solarIrradianceWm2?.toStringAsFixed(2) ?? '',
+      reading.lightIntensity?.toStringAsFixed(2) ?? '',
+      reading.dustLevel?.toStringAsFixed(2) ?? '',
+      reading.batteryVoltage?.toStringAsFixed(3) ?? '',
+      reading.batteryPercentage?.toStringAsFixed(1) ?? '',
+      reading.systemStatus ?? '',
+      explicitHeartbeatTs?.toUtc().toIso8601String() ?? '',
+      '$sampleCounter',
+    ].join('|');
+  }
+
+  List<FirebaseDeviceEvent> _evaluateCachedDeviceNode(
+    String deviceId,
+    DateTime now, {
+    required bool isInitial,
+  }) {
+    final parsed = _parseSingleDeviceNode(
+      deviceId,
+      _deviceNodeCache,
+      now,
+      rootSensorData:
+          _rootSensorDataCache.isEmpty ? null : _rootSensorDataCache,
+    );
+    final reading = parsed?.reading;
+    final hasExplicitTs = parsed?.hasExplicitTimestamp ?? false;
+    final selectedRaw = _selectDeviceTelemetry(
+      _deviceNodeCache,
+      rootSensorData:
+          _rootSensorDataCache.isEmpty ? null : _rootSensorDataCache,
+    );
+    final fp = _fingerprintReading(
+      reading,
+      hasExplicitTs ? parsed?.lastSeen : null,
+      selectedRaw?.map,
+    );
+
+    if (reading != null && reading.activeChannelCount > 0) {
+      if (isInitial) {
+        _lastDeviceTelemetryFingerprint ??= fp;
+      } else {
+        if (_lastDeviceTelemetryFingerprint == null ||
+            fp != _lastDeviceTelemetryFingerprint) {
+          _hasObservedLiveDeviceChange = true;
+          _lastDeviceTelemetryFingerprint = fp;
+        }
+      }
+    }
+
+    final bool verifiedFresh = reading != null &&
+        reading.activeChannelCount > 0 &&
+        (hasExplicitTs || _hasObservedLiveDeviceChange);
+
+    return <FirebaseDeviceEvent>[
+      FirebaseDeviceEvent(
+        deviceId: deviceId,
+        displayName: parsed?.displayName,
+        arrayZone: parsed?.arrayZone,
+        deviceModel: parsed?.deviceModel,
+        hardwareMac: parsed?.hardwareMac,
+        factoryMac: parsed?.factoryMac,
+        chipModel: parsed?.chipModel,
+        chipRevision: parsed?.chipRevision,
+        stationMacVerified: parsed?.stationMacVerified,
+        firmwareVersion: parsed?.firmwareVersion,
+        status: parsed?.status,
+        localIp: parsed?.localIp,
+        rssiDbm: parsed?.rssiDbm,
+        lastSeen: hasExplicitTs
+            ? parsed?.lastSeen
+            : (verifiedFresh ? now : null),
+        reading: reading,
+        isDeviceNodeSnapshot: true,
+        hasExplicitTimestamp: hasExplicitTs,
+        freshnessVerified: verifiedFresh,
+        receivedAt: now,
+      ),
+    ];
+  }
+
+  @override
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) {
+    final now = receivedAt ?? DateTime.now();
+    final segments = path
+        .trim()
+        .split('/')
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+
+    _applyPatchToCache(
+      _deviceNodeCache,
+      segments,
+      data,
+      isPatch: isPatch,
+    );
+
+    return _evaluateCachedDeviceNode(
+      deviceId,
+      now,
+      isInitial: isInitial,
+    );
+  }
+
+  @override
+  Future<void> stopDeviceNodeStream() async {
+    _deviceNodeStreaming = false;
+    await _deviceNodeSseHandle?.close();
+    _deviceNodeSseHandle = null;
+    await _rootSensorDataSseHandle?.close();
+    _rootSensorDataSseHandle = null;
+    _deviceNodeInitialReceived = false;
+    _rootSensorDataInitialReceived = false;
+  }
+
+  @override
   Future<void> stopRealtimeStream() async {
     _streaming = false;
     await _sseHandle?.close();
@@ -1030,6 +1765,7 @@ class HttpFirebaseRealtimeService implements FirebaseRealtimeService {
     _disposed = true;
     unawaited(stopRealtimeStream());
     unawaited(stopSolarMonitoringStream());
+    unawaited(stopDeviceNodeStream());
     _streamController.close();
   }
 }

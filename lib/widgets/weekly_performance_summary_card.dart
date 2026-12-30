@@ -173,8 +173,8 @@ class WeeklyPerformanceSummaryCard extends StatelessWidget {
                 icon: const Icon(Icons.analytics_outlined, size: 17),
                 label: const Text('View Full Analytics'),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.deepBurgundy,
-                  side: const BorderSide(color: AppTheme.deepBurgundy),
+                  foregroundColor: AppTheme.primaryDarkBlue,
+                  side: const BorderSide(color: AppTheme.primaryDarkBlue),
                 ),
               ),
               OutlinedButton.icon(

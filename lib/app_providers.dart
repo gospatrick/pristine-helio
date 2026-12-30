@@ -2,15 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+import 'providers/air_quality_provider.dart';
 import 'providers/cleaning_services_provider.dart';
 import 'providers/customer_auth_provider.dart';
 import 'providers/dashboard_config_provider.dart';
 import 'providers/esp32_provider.dart';
 import 'providers/settings_provider.dart';
+import 'providers/weather_provider.dart';
 import 'services/cleaning_services_repository.dart';
 import 'services/customer_auth_service.dart';
 import 'services/esp32_service.dart';
 import 'services/firebase_realtime_service.dart';
+import 'services/open_meteo_air_quality_service.dart';
+import 'services/open_meteo_weather_service.dart';
 
 /// AppProviders — single root provider registry shared across the application.
 class AppProviders extends StatelessWidget {
@@ -19,8 +23,11 @@ class AppProviders extends StatelessWidget {
   final FirebaseRealtimeService? firebaseRealtimeService;
   final CustomerAuthService? customerAuthService;
   final CleaningServicesRepository? cleaningServicesRepository;
+  final OpenMeteoWeatherService? weatherService;
+  final OpenMeteoAirQualityService? airQualityService;
   final Duration? esp32PollInterval;
   final bool autoLoadAuth;
+  final bool autoFetchEnvironmental;
   final bool? allowSampleCleaningProviders;
 
   const AppProviders({
@@ -30,8 +37,11 @@ class AppProviders extends StatelessWidget {
     this.firebaseRealtimeService,
     this.customerAuthService,
     this.cleaningServicesRepository,
+    this.weatherService,
+    this.airQualityService,
     this.esp32PollInterval,
     this.autoLoadAuth = true,
+    this.autoFetchEnvironmental = true,
     this.allowSampleCleaningProviders,
   });
 
@@ -42,6 +52,18 @@ class AppProviders extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SettingsProvider()..load()),
         ChangeNotifierProvider(
           create: (_) => DashboardConfigProvider()..load(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => WeatherProvider(
+            service: weatherService,
+            autoFetch: autoFetchEnvironmental,
+          )..load(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => AirQualityProvider(
+            service: airQualityService,
+            autoFetch: autoFetchEnvironmental,
+          )..load(),
         ),
         ChangeNotifierProvider(
           create: (_) => Esp32Provider(

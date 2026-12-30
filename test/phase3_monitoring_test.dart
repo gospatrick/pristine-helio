@@ -7,10 +7,12 @@ import 'package:pristine_helio/models/data_source_mode.dart';
 import 'package:pristine_helio/models/esp32_device.dart';
 import 'package:pristine_helio/models/firebase_config.dart';
 import 'package:pristine_helio/models/sensor_reading.dart';
+import 'package:pristine_helio/providers/air_quality_provider.dart';
 import 'package:pristine_helio/providers/dashboard_config_provider.dart';
 import 'package:pristine_helio/providers/demo_data_provider.dart';
 import 'package:pristine_helio/providers/esp32_provider.dart';
 import 'package:pristine_helio/providers/settings_provider.dart';
+import 'package:pristine_helio/providers/weather_provider.dart';
 import 'package:pristine_helio/screens/analytics_screen.dart';
 import 'package:pristine_helio/screens/devices_screen.dart';
 import 'package:pristine_helio/screens/maintenance_screen.dart';
@@ -59,6 +61,30 @@ class _StubFirebaseService implements FirebaseRealtimeService {
 
   @override
   bool get isSolarMonitoringStreaming => false;
+
+  @override
+  bool get isDeviceNodeStreaming => false;
+
+  @override
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  }) async {}
+
+  @override
+  Future<void> stopDeviceNodeStream() async {}
+
+  @override
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) =>
+      const [];
 
   @override
   Future<List<FirebaseDeviceEvent>> fetchAllDevices({
@@ -178,6 +204,8 @@ Widget _wrapWithProviders(Esp32Provider esp32, Widget child) {
     providers: [
       ChangeNotifierProvider(create: (_) => SettingsProvider()..load()),
       ChangeNotifierProvider(create: (_) => DashboardConfigProvider()..load()),
+      ChangeNotifierProvider(create: (_) => WeatherProvider(autoFetch: false)),
+      ChangeNotifierProvider(create: (_) => AirQualityProvider(autoFetch: false)),
       ChangeNotifierProvider<Esp32Provider>.value(value: esp32),
     ],
     child: MaterialApp(
@@ -314,7 +342,7 @@ void main() {
 
       expect(res.status, CleaningStatus.monitoring);
       expect(res.label, 'MONITORING');
-      expect(res.explanation, contains('Single-sample output dip'));
+      expect(res.explanation, contains('Only one low reading'));
     });
 
     test(
@@ -357,9 +385,9 @@ void main() {
 
         expect(res.status, CleaningStatus.cleaningRequired);
         expect(res.label, 'CLEANING REQUIRED');
-        expect(res.explanation, contains('module temp 49.5 °C'));
+        expect(res.explanation, contains('warm panel (50 °C)'));
         expect(res.explanation, contains('high humidity (80%)'));
-        expect(res.explanation, contains('no direct dust sensor'));
+        expect(res.explanation, contains('Dust sensor data is unavailable'));
       },
     );
 
@@ -374,7 +402,7 @@ void main() {
       );
 
       expect(res.status, CleaningStatus.insufficientData);
-      expect(res.explanation, contains('INA226 electrical unit verification'));
+      expect(res.explanation, contains('electrical sensor units'));
     });
   });
 
@@ -407,14 +435,16 @@ void main() {
         await tester.tap(
           find.byKey(const Key('overview_open_analytics_button')),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
         expect(find.byType(AnalyticsScreen), findsOneWidget);
         expect(find.text('Analytics'), findsOneWidget);
         expect(find.byKey(const Key('demo_data_banner')), findsOneWidget);
 
         Navigator.of(tester.element(find.byType(AnalyticsScreen))).pop();
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
         await tester.ensureVisible(
           find.byKey(const Key('overview_open_maintenance_button')),
@@ -422,7 +452,8 @@ void main() {
         await tester.tap(
           find.byKey(const Key('overview_open_maintenance_button')),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
         expect(find.byType(MaintenanceScreen), findsOneWidget);
         expect(find.text('Maintenance & Safety Checklist'), findsOneWidget);

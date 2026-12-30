@@ -80,7 +80,7 @@ class _WeeklyAverageChartState extends State<WeeklyAverageChart> {
             ),
             child: Row(
               children: [
-                Icon(metric.icon, size: 18, color: AppTheme.deepBurgundy),
+                Icon(metric.icon, size: 18, color: AppTheme.primaryDarkBlue),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -209,13 +209,13 @@ class _WeeklyAverageChartState extends State<WeeklyAverageChart> {
           isCurved: true,
           curveSmoothness: 0.28,
           preventCurveOverShooting: true,
-          color: AppTheme.deepBurgundy,
+          color: AppTheme.primaryDarkBlue,
           barWidth: 2.5,
           dotData: FlDotData(
             show: true,
             getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
               radius: 3.5,
-              color: AppTheme.deepBurgundy,
+              color: AppTheme.primaryDarkBlue,
               strokeWidth: 2,
               strokeColor: AppTheme.bgCard,
             ),
@@ -224,8 +224,8 @@ class _WeeklyAverageChartState extends State<WeeklyAverageChart> {
             show: true,
             gradient: LinearGradient(
               colors: [
-                AppTheme.warmBeige.withValues(alpha: 0.65),
-                AppTheme.warmBeige.withValues(alpha: 0.0),
+                AppTheme.daylightBlue.withValues(alpha: 0.42),
+                AppTheme.veryLightSky.withValues(alpha: 0.0),
               ],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
@@ -319,7 +319,7 @@ class _WeeklyAverageChartState extends State<WeeklyAverageChart> {
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
-                    color: AppTheme.deepBurgundy,
+                    color: AppTheme.primaryDarkBlue,
                   ),
                 ),
                 TextSpan(
@@ -365,9 +365,9 @@ class _MetricSelector extends StatelessWidget {
                   color: m == selected ? Colors.white : AppTheme.textSecond,
                 ),
                 backgroundColor: AppTheme.bgDeep,
-                selectedColor: AppTheme.deepBurgundy,
+                selectedColor: AppTheme.primaryDarkBlue,
                 side: BorderSide(
-                  color: m == selected ? AppTheme.deepBurgundy : AppTheme.divider,
+                  color: m == selected ? AppTheme.primaryDarkBlue : AppTheme.divider,
                 ),
                 onSelected: (_) => onChanged(m),
               ),

@@ -90,7 +90,7 @@ class BatteryScreen extends StatelessWidget {
                 value: pct == null ? 'Unavailable' : pct.toStringAsFixed(0),
                 unit: pct == null ? '' : '%',
                 icon: Icons.battery_charging_full_rounded,
-                gradient: AppTheme.burgundyGradient,
+                gradient: AppTheme.primaryGradient,
                 subtitle: pct == null ? 'Sensor not connected' : 'State of charge',
               ),
               MetricCard(

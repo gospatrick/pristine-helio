@@ -155,16 +155,18 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
 
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Center(child: PristineBrandMark(size: 68)),
+      body: DecoratedBox(
+        decoration: AppTheme.skyBackdropDecoration,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: PristineBrandMark(size: 72)),
                   const SizedBox(height: 14),
                   const Text(
                     'Pristine',
@@ -371,6 +373,7 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

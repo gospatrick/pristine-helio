@@ -46,7 +46,7 @@ class GenerationIndicator extends StatelessWidget {
     final gauge = CircularGauge(
       size: 152,
       fraction: fraction,
-      color: !hasPower ? AppTheme.disabled : AppTheme.deepBurgundy,
+      color: !hasPower ? AppTheme.disabled : AppTheme.primaryDarkBlue,
       strokeWidth: 11,
       semanticsLabel: !hasPower
           ? 'Solar generation unavailable'
@@ -59,7 +59,7 @@ class GenerationIndicator extends StatelessWidget {
           Icon(
             Icons.solar_power_rounded,
             size: 20,
-            color: !hasPower ? AppTheme.disabled : AppTheme.deepBurgundy,
+            color: !hasPower ? AppTheme.disabled : AppTheme.primaryDarkBlue,
           ),
           const SizedBox(height: 4),
           Row(
@@ -91,7 +91,7 @@ class GenerationIndicator extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
-              color: p == null ? AppTheme.bgDeep : AppTheme.warmBeige,
+              color: p == null ? AppTheme.bgDeep : AppTheme.accentSolarLight,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppTheme.divider),
             ),
@@ -100,7 +100,7 @@ class GenerationIndicator extends StatelessWidget {
               style: TextStyle(
                 fontSize: pct == null ? 11 : 12,
                 fontWeight: FontWeight.w700,
-                color: pct == null ? AppTheme.textSecond : AppTheme.deepBurgundy,
+                color: pct == null ? AppTheme.textSecond : AppTheme.primaryDarkBlue,
               ),
             ),
           ),
@@ -126,7 +126,7 @@ class GenerationIndicator extends StatelessWidget {
           style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.w700,
-            color: AppTheme.deepBurgundy,
+            color: AppTheme.primaryDarkBlue,
             letterSpacing: 1.2,
           ),
         ),

@@ -26,11 +26,40 @@ class Esp32Device {
   final int port;
   final String endpointPath;
   final String? hardwareMac;
+  final String? factoryMac;
+  final String? chipModel;
+  final int? chipRevision;
+  final bool stationMacVerified;
   final String? firmwareVersion;
   final int? rssiDbm;
   final bool autoReconnect;
   final DateTime? lastSuccessfulConnection;
   final SensorReading? lastReading;
+
+  static final RegExp _macHexRegex = RegExp(
+    r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$',
+  );
+
+  /// Returns `true` only for valid unicast 6-octet MAC addresses (`XX:XX:XX:XX:XX:XX`).
+  /// Strictly rejects `00:00:00:00:00:00`, `FF:FF:FF:FF:FF:FF`, multicast
+  /// addresses (LSB of first octet == 1), and malformed strings.
+  static bool isValidMacAddress(String? raw) {
+    if (raw == null) return false;
+    final clean = raw.trim().toUpperCase();
+    if (!_macHexRegex.hasMatch(clean)) return false;
+    if (clean == '00:00:00:00:00:00' || clean == 'FF:FF:FF:FF:FF:FF') {
+      return false;
+    }
+    final firstOctet = int.tryParse(clean.substring(0, 2), radix: 16);
+    if (firstOctet == null || (firstOctet & 0x01) != 0) return false;
+    return true;
+  }
+
+  /// Trims and uppercases [raw], returning `null` if [isValidMacAddress] fails.
+  static String? normalizeMacAddress(String? raw) {
+    if (!isValidMacAddress(raw)) return null;
+    return raw!.trim().toUpperCase();
+  }
 
   const Esp32Device({
     required this.id,
@@ -44,6 +73,10 @@ class Esp32Device {
     this.port = defaultPort,
     this.endpointPath = defaultEndpointPath,
     this.hardwareMac,
+    this.factoryMac,
+    this.chipModel,
+    this.chipRevision,
+    this.stationMacVerified = false,
     this.firmwareVersion,
     this.rssiDbm,
     this.autoReconnect = true,
@@ -89,6 +122,15 @@ class Esp32Device {
   /// Live sensor telemetry path: `/devices/{id}/telemetry`
   String get firebaseTelemetryPath => '/devices/$id/telemetry';
 
+  /// Latest live sensor snapshot path: `/devices/{id}/latest`
+  String get firebaseLatestPath => '/devices/$id/latest';
+
+  /// Historical/live sensor readings path: `/devices/{id}/sensorData`
+  String get firebaseSensorDataPath => '/devices/$id/sensorData';
+
+  /// Per-device ownership mapping path: `/devices/{id}/user_devices`
+  String get firebaseUserDevicesPath => '/devices/$id/user_devices';
+
   /// Connection status & last-seen timestamp path: `/devices/{id}/status`
   String get firebaseStatusPath => '/devices/$id/status';
 
@@ -116,6 +158,10 @@ class Esp32Device {
     int? port,
     String? endpointPath,
     String? hardwareMac,
+    String? factoryMac,
+    String? chipModel,
+    int? chipRevision,
+    bool? stationMacVerified,
     String? firmwareVersion,
     int? rssiDbm,
     bool? autoReconnect,
@@ -136,6 +182,10 @@ class Esp32Device {
       port: port ?? this.port,
       endpointPath: endpointPath ?? this.endpointPath,
       hardwareMac: hardwareMac ?? this.hardwareMac,
+      factoryMac: factoryMac ?? this.factoryMac,
+      chipModel: chipModel ?? this.chipModel,
+      chipRevision: chipRevision ?? this.chipRevision,
+      stationMacVerified: stationMacVerified ?? this.stationMacVerified,
       firmwareVersion: firmwareVersion ?? this.firmwareVersion,
       rssiDbm: rssiDbm ?? this.rssiDbm,
       autoReconnect: autoReconnect ?? this.autoReconnect,
@@ -159,7 +209,14 @@ class Esp32Device {
         'ip_address': ipAddress.trim(),
         'port': port,
         'endpoint_path': normalizedEndpointPath,
-        if (hardwareMac != null) 'hardware_mac': hardwareMac,
+        if (hardwareMac != null && isValidMacAddress(hardwareMac))
+          'hardware_mac': normalizeMacAddress(hardwareMac),
+        if (factoryMac != null && isValidMacAddress(factoryMac))
+          'factory_mac': normalizeMacAddress(factoryMac),
+        if (chipModel != null && chipModel!.trim().isNotEmpty)
+          'chip_model': chipModel!.trim(),
+        if (chipRevision != null) 'chip_revision': chipRevision,
+        if (stationMacVerified) 'station_mac_verified': true,
         if (firmwareVersion != null) 'firmware_version': firmwareVersion,
         if (rssiDbm != null) 'rssi_dbm': rssiDbm,
         'auto_reconnect': autoReconnect,
@@ -175,7 +232,9 @@ class Esp32Device {
     final rawName =
         ((json['name'] ?? json['display_name']) as String?)?.trim();
     final rawModel =
-        ((json['deviceModel'] ?? json['device_model']) as String?)?.trim();
+        ((json['board_model'] ?? json['deviceModel'] ?? json['device_model'])
+                as String?)
+            ?.trim();
     final rawOwnerUid =
         ((json['ownerUid'] ?? json['owner_uid']) as String?)?.trim();
     final rawRegAt = json['registeredAt'] ?? json['registered_at'];
@@ -185,13 +244,21 @@ class Esp32Device {
         ((json['ip_address'] ?? json['local_ip']) as String?)?.trim();
     final rawPort = json['port'];
     final rawPath = (json['endpoint_path'] as String?)?.trim();
-    final rawMac = (json['hardware_mac'] as String?)?.trim();
+    final rawMac = normalizeMacAddress(json['hardware_mac']?.toString());
+    final rawFactoryMac = normalizeMacAddress(json['factory_mac']?.toString());
+    final rawChipModel = (json['chip_model'] as String?)?.trim();
+    final rawChipRev = json['chip_revision'];
+    final chipRev = rawChipRev is int
+        ? rawChipRev
+        : int.tryParse('${rawChipRev ?? ''}');
+    final stationVerified = json['station_mac_verified'] == true && rawMac != null;
     final rawFw = (json['firmware_version'] as String?)?.trim();
     final rawRssi = json['rssi_dbm'];
     final rawAuto = json['auto_reconnect'];
     final rawLastConn =
         json['last_successful_connection'] ?? json['last_seen'];
-    final rawLastReading = json['last_reading'] ?? json['telemetry'];
+    final rawLastReading =
+        json['last_reading'] ?? json['latest'] ?? json['telemetry'];
 
     if (rawId == null || rawId.isEmpty) {
       throw const FormatException('Invalid stored Esp32Device record.');
@@ -222,7 +289,11 @@ class Esp32Device {
       try {
         lastReading = SensorReading.fromJson(rawLastReading);
       } catch (_) {
-        lastReading = null;
+        try {
+          lastReading = SensorReading.fromFirebaseDeviceTelemetry(rawLastReading);
+        } catch (_) {
+          lastReading = null;
+        }
       }
     }
 
@@ -244,7 +315,13 @@ class Esp32Device {
       ipAddress: resolvedIp,
       port: port,
       endpointPath: path,
-      hardwareMac: (rawMac != null && rawMac.isNotEmpty) ? rawMac : null,
+      hardwareMac: rawMac,
+      factoryMac: rawFactoryMac,
+      chipModel: (rawChipModel != null && rawChipModel.isNotEmpty)
+          ? rawChipModel
+          : null,
+      chipRevision: chipRev,
+      stationMacVerified: stationVerified,
       firmwareVersion: (rawFw != null && rawFw.isNotEmpty) ? rawFw : null,
       rssiDbm: rawRssi is int ? rawRssi : null,
       autoReconnect: rawAuto is bool ? rawAuto : true,

@@ -221,7 +221,7 @@ class DevicesScreen extends StatelessWidget {
             children: [
               const Icon(
                 Icons.wifi_tethering_rounded,
-                color: AppTheme.deepBurgundy,
+                color: AppTheme.primaryDarkBlue,
                 size: 22,
               ),
               const SizedBox(width: 10),
@@ -261,7 +261,7 @@ class DevicesScreen extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.deepBurgundy,
+                                color: AppTheme.primaryDarkBlue,
                               ),
                             ),
                           ),
@@ -409,7 +409,7 @@ class DevicesScreen extends StatelessWidget {
                             height: 14,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppTheme.deepBurgundy,
+                              color: AppTheme.primaryDarkBlue,
                             ),
                           )
                         : const Icon(Icons.network_check_rounded, size: 16),
@@ -657,7 +657,7 @@ class DevicesScreen extends StatelessWidget {
                             height: 14,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: AppTheme.deepBurgundy,
+                              color: AppTheme.primaryDarkBlue,
                             ),
                           )
                         : const Icon(Icons.network_check_rounded, size: 16),
@@ -1077,15 +1077,15 @@ class _HotspotModeBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: AppTheme.cardDecoration(
-        color: AppTheme.warmBeige.withValues(alpha: 0.32),
-        borderColor: AppTheme.deepBurgundy.withValues(alpha: 0.25),
+        color: AppTheme.bgSubtle,
+        borderColor: AppTheme.primaryDarkBlue.withValues(alpha: 0.25),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Icon(
             Icons.wifi_tethering_rounded,
-            color: AppTheme.deepBurgundy,
+            color: AppTheme.primaryDarkBlue,
             size: 20,
           ),
           const SizedBox(width: 10),
@@ -1181,7 +1181,7 @@ class _SavedDeviceRosterCard extends StatelessWidget {
       key: Key('saved_device_card_${dev.id}'),
       decoration: AppTheme.cardDecoration(
         borderColor: isSelected
-            ? AppTheme.deepBurgundy.withValues(alpha: 0.55)
+            ? AppTheme.primaryDarkBlue.withValues(alpha: 0.55)
             : AppTheme.divider,
       ),
       padding: const EdgeInsets.all(14),
@@ -1193,7 +1193,7 @@ class _SavedDeviceRosterCard extends StatelessWidget {
               Icon(
                 Icons.developer_board_rounded,
                 color: isSelected
-                    ? AppTheme.deepBurgundy
+                    ? AppTheme.primaryDarkBlue
                     : AppTheme.textSecond,
                 size: 20,
               ),
@@ -1240,7 +1240,7 @@ class _SavedDeviceRosterCard extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: AppTheme.deepBurgundy
+                              color: AppTheme.primaryDarkBlue
                                   .withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(6),
                             ),
@@ -1249,7 +1249,7 @@ class _SavedDeviceRosterCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
-                                color: AppTheme.deepBurgundy,
+                                color: AppTheme.primaryDarkBlue,
                               ),
                             ),
                           ),
@@ -1484,13 +1484,13 @@ class _Esp32ConnectionCard extends StatelessWidget {
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                       )
                     : const Icon(
                         Icons.refresh_rounded,
                         size: 20,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.primaryDarkBlue,
                       ),
               ),
               const SizedBox(width: 4),
@@ -1584,7 +1584,7 @@ class _Esp32ConnectionCard extends StatelessWidget {
                 activeThumbColor: Colors.white,
                 trackColor: WidgetStateProperty.resolveWith((states) {
                   if (states.contains(WidgetState.selected)) {
-                    return AppTheme.deepBurgundy;
+                    return AppTheme.primaryDarkBlue;
                   }
                   return AppTheme.divider;
                 }),
@@ -1698,7 +1698,7 @@ class _Esp32ConnectionCard extends StatelessWidget {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: AppTheme.deepBurgundy,
+                            color: AppTheme.primaryDarkBlue,
                           ),
                         )
                       : const Icon(Icons.network_check_rounded, size: 16),
@@ -1731,7 +1731,7 @@ class _Esp32ConnectionCard extends StatelessWidget {
                       : () => esp32.disconnectDevice(dev.id),
                   style: FilledButton.styleFrom(
                     backgroundColor: isIdleOrError
-                        ? AppTheme.deepBurgundy
+                        ? AppTheme.primaryDarkBlue
                         : AppTheme.accentRed,
                     foregroundColor: Colors.white,
                     iconColor: Colors.white,
@@ -1799,7 +1799,7 @@ class _ConnectionSummaryRow extends StatelessWidget {
           icon: Icons.wifi_tethering_rounded,
           label: esp32.selectedDevice.normalizedHotspotSsid,
           sublabel: esp32.selectedDevice.ipAddress,
-          color: AppTheme.deepBurgundy,
+          color: AppTheme.primaryDarkBlue,
         ),
         const SizedBox(width: 10),
         _SummaryPill(
@@ -1895,7 +1895,7 @@ class _NodeDetailsCardState extends State<_NodeDetailsCard> {
                     width: 46,
                     height: 46,
                     decoration: BoxDecoration(
-                      gradient: AppTheme.burgundyGradient,
+                      gradient: AppTheme.primaryGradient,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Icon(
@@ -1957,6 +1957,33 @@ class _NodeDetailsCardState extends State<_NodeDetailsCard> {
                     label: 'Device model',
                     value: dev.deviceModel,
                   ),
+                  if (dev.chipModel != null && dev.chipModel!.isNotEmpty)
+                    LabelValueRow(
+                      icon: Icons.developer_board_rounded,
+                      label: 'Chip / revision',
+                      value: dev.chipRevision != null
+                          ? '${dev.chipModel} (rev ${dev.chipRevision})'
+                          : dev.chipModel!,
+                    ),
+                  if (dev.factoryMac != null && dev.factoryMac!.isNotEmpty)
+                    LabelValueRow(
+                      icon: Icons.confirmation_number_outlined,
+                      label: 'Factory Wi-Fi MAC',
+                      value: dev.factoryMac!,
+                    ),
+                  if (dev.hardwareMac != null || dev.factoryMac != null)
+                    LabelValueRow(
+                      icon: Icons.router_rounded,
+                      label: 'Station MAC',
+                      value: dev.stationMacVerified && dev.hardwareMac != null
+                          ? '${dev.hardwareMac!} (verified)'
+                          : (dev.hardwareMac ??
+                              'Pending runtime verification'),
+                      valueColor:
+                          dev.stationMacVerified && dev.hardwareMac != null
+                              ? AppTheme.accentGreen
+                              : AppTheme.accentAmber,
+                    ),
                   if (dev.ownerUid != null && dev.ownerUid!.isNotEmpty)
                     LabelValueRow(
                       icon: Icons.verified_user_outlined,
@@ -1970,13 +1997,13 @@ class _NodeDetailsCardState extends State<_NodeDetailsCard> {
                   ),
                   LabelValueRow(
                     icon: Icons.cloud_upload_rounded,
-                    label: 'Firebase telemetry path',
-                    value: dev.firebaseTelemetryPath,
+                    label: 'Firebase latest path',
+                    value: dev.firebaseLatestPath,
                   ),
                   LabelValueRow(
                     icon: Icons.bolt_rounded,
-                    label: 'Firebase status path',
-                    value: dev.firebaseStatusPath,
+                    label: 'Firebase metadata path',
+                    value: dev.firebaseMetadataPath,
                   ),
                   LabelValueRow(
                     icon: Icons.history_rounded,

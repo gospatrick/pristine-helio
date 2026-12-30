@@ -80,16 +80,7 @@ class _AddDevicePairingScreenState extends State<AddDevicePairingScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgDeep,
-        elevation: 0,
-        title: const Text(
-          'Pair ESP32-S3 Device',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
-          ),
-        ),
+        title: const Text('Pair ESP32-S3 Device'),
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -106,7 +97,7 @@ class _AddDevicePairingScreenState extends State<AddDevicePairingScreen> {
                     children: [
                       Icon(
                         Icons.qr_code_scanner_rounded,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.primaryDarkBlue,
                         size: 24,
                       ),
                       SizedBox(width: 10),

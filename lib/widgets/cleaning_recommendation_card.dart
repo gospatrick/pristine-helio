@@ -15,6 +15,7 @@ enum CleaningStatus {
 class CleaningEvaluationResult {
   final CleaningStatus status;
   final String label;
+  final String simpleHeadline;
   final String explanation;
   final Color color;
   final IconData icon;
@@ -22,6 +23,7 @@ class CleaningEvaluationResult {
   const CleaningEvaluationResult({
     required this.status,
     required this.label,
+    required this.simpleHeadline,
     required this.explanation,
     required this.color,
     required this.icon,
@@ -49,6 +51,9 @@ class CleaningRecommendationCard extends StatelessWidget {
   final double? ambientTemperature;
   final double? humidity;
   final double? panelTemperature;
+  final double? dustLevel;
+  final double? cloudCoverPct;
+  final double? openMeteoRadiationWm2;
   final List<SensorReading>? history;
   final DateTime? lastEvaluatedAt;
   final bool? soilingDetected;
@@ -73,6 +78,9 @@ class CleaningRecommendationCard extends StatelessWidget {
     this.ambientTemperature,
     this.humidity,
     this.panelTemperature,
+    this.dustLevel,
+    this.cloudCoverPct,
+    this.openMeteoRadiationWm2,
     this.history,
     this.lastEvaluatedAt,
     this.soilingDetected,
@@ -94,6 +102,9 @@ class CleaningRecommendationCard extends StatelessWidget {
     double? ambientTemperature,
     double? humidity,
     double? panelTemperature,
+    double? dustLevel,
+    double? cloudCoverPct,
+    double? openMeteoRadiationWm2,
     List<SensorReading>? history,
     bool? soilingDetected,
     bool electricalUnitsUnverified = false,
@@ -103,8 +114,9 @@ class CleaningRecommendationCard extends StatelessWidget {
       return const CleaningEvaluationResult(
         status: CleaningStatus.insufficientData,
         label: 'INSUFFICIENT DATA',
+        simpleHeadline: 'Not enough data to make a recommendation.',
         explanation:
-            'INA226 electrical unit verification is pending. Unverified electrical readings are not used to calculate cleaning status.',
+            'Waiting to check the electrical sensor units before deciding if cleaning is needed.',
         color: AppTheme.textSecond,
         icon: Icons.info_outline_rounded,
       );
@@ -115,22 +127,25 @@ class CleaningRecommendationCard extends StatelessWidget {
       return CleaningEvaluationResult(
         status: CleaningStatus.insufficientData,
         label: 'INSUFFICIENT DATA',
+        simpleHeadline: 'Not enough data to make a recommendation.',
         explanation: isFreshnessUnverified
-            ? 'Data available — freshness unverified. Waiting for observed live updates and verified channels before evaluating cleaning need.'
+            ? 'Waiting for fresh live readings from your solar panel before making a recommendation.'
             : (hasErr
-                ? 'Device node unreachable ($connectionError). Live array electrical and surface channels are required to evaluate cleaning need.'
-                : 'Device node offline or awaiting live sensor stream. Connect telemetry hardware to evaluate panel cleanliness.'),
+                ? 'Could not reach your device ($connectionError). Live readings are needed first.'
+                : 'Waiting for device data. Connect your ESP32 sensor to check if cleaning is needed.'),
         color: AppTheme.textSecond,
         icon: Icons.sensors_off_rounded,
       );
     }
 
-    if (soilingDetected == true) {
-      return const CleaningEvaluationResult(
+    if (soilingDetected == true || (dustLevel != null && dustLevel >= 75)) {
+      return CleaningEvaluationResult(
         status: CleaningStatus.cleaningRequired,
         label: 'CLEANING REQUIRED',
-        explanation:
-            'Hardware soiling threshold triggered. Inspect array glass and wash panel surface to restore rated output.',
+        simpleHeadline: 'Cleaning may be needed.',
+        explanation: dustLevel != null && dustLevel >= 75
+            ? 'Your physical dust sensor shows a high dust level (${dustLevel.toStringAsFixed(0)}). A gentle wash may help.'
+            : 'Your physical dust sensor indicates dust buildup on the panel. Inspect and clean when cool.',
         color: AppTheme.accentRed,
         icon: Icons.cleaning_services_rounded,
       );
@@ -142,16 +157,33 @@ class CleaningRecommendationCard extends StatelessWidget {
             : null);
 
     final hasElectricalPower = derivedPowerKw != null;
-    final hasVoltageOnly = panelVoltage != null && panelCurrent == null && panelPowerKw == null;
+    final hasVoltageOnly =
+        panelVoltage != null && panelCurrent == null && panelPowerKw == null;
+
+    final cloudyNow = cloudCoverPct != null && cloudCoverPct >= 60;
+    final lowExternalSun =
+        openMeteoRadiationWm2 != null && openMeteoRadiationWm2 < 200;
 
     if (irradianceWm2 != null) {
       if (irradianceWm2 < 150) {
+        if (cloudyNow) {
+          return CleaningEvaluationResult(
+            status: CleaningStatus.monitoring,
+            label: 'MONITORING',
+            simpleHeadline: 'Clouds may be reducing sunlight.',
+            explanation:
+                'Cloud cover is around ${cloudCoverPct.round()}%, so less sunlight is reaching your panel right now. No cleaning is suggested from low sunlight alone.',
+            color: AppTheme.secondaryBlue,
+            icon: Icons.cloud_rounded,
+          );
+        }
         if (daysSinceCleaned != null && daysSinceCleaned >= 21) {
           return CleaningEvaluationResult(
             status: CleaningStatus.cleaningRequired,
             label: 'CLEANING REQUIRED',
+            simpleHeadline: 'Cleaning may be needed.',
             explanation:
-                '$daysSinceCleaned days elapsed since the last logged wash. Schedule surface cleaning once panels cool.',
+                'It has been $daysSinceCleaned days since your last recorded cleaning. Check the glass when the panel is cool.',
             color: AppTheme.accentRed,
             icon: Icons.cleaning_services_rounded,
           );
@@ -159,8 +191,9 @@ class CleaningRecommendationCard extends StatelessWidget {
         return const CleaningEvaluationResult(
           status: CleaningStatus.monitoring,
           label: 'MONITORING',
+          simpleHeadline: 'Not enough data to make a recommendation.',
           explanation:
-              'Solar irradiance is below 150 W/m². Continuing telemetry monitoring until sufficient daylight allows performance comparison.',
+              'Sunlight is low right now (below 150 W/m²). Check again during bright daytime hours.',
           color: AppTheme.accentAmber,
           icon: Icons.visibility_rounded,
         );
@@ -172,6 +205,19 @@ class CleaningRecommendationCard extends StatelessWidget {
 
         if (ratio < 0.65 ||
             (daysSinceCleaned != null && daysSinceCleaned >= 14 && ratio < 0.78)) {
+          // Do not recommend cleaning solely because of low power under heavy clouds.
+          if (cloudyNow && dustLevel == null) {
+            return CleaningEvaluationResult(
+              status: CleaningStatus.monitoring,
+              label: 'MONITORING',
+              simpleHeadline: 'Clouds may be reducing sunlight.',
+              explanation:
+                  'Output is lower, and cloud cover is about ${cloudCoverPct.round()}%. Wait for clearer skies before deciding to clean.',
+              color: AppTheme.secondaryBlue,
+              icon: Icons.cloud_rounded,
+            );
+          }
+
           final pct = (ratio * 100).clamp(0, 100).toStringAsFixed(0);
           final verifiedIrrSamples = (history ?? const <SensorReading>[])
               .where((r) =>
@@ -189,16 +235,15 @@ class CleaningRecommendationCard extends StatelessWidget {
             return exp > 0 && (r.effectivePowerKw! / exp) >= 0.78;
           });
 
-          // Never trigger CLEANING REQUIRED on a single unexplained transient dip
-          // when recent historical samples show healthy output.
           if (verifiedIrrSamples.isNotEmpty &&
               hasHealthyBaseline &&
               recentLowCount < 2) {
             return CleaningEvaluationResult(
               status: CleaningStatus.monitoring,
               label: 'MONITORING',
+              simpleHeadline: 'Not enough data to make a recommendation.',
               explanation:
-                  'Single-sample output dip ($pct% of expected yield under ${irradianceWm2.toStringAsFixed(0)} W/m² light) detected against healthy recent history. Monitoring for repeated confirmation before recommending cleaning.',
+                  'Only one low reading ($pct% compared with sunlight) was seen. Watching for more readings before suggesting a wash.',
               color: AppTheme.accentAmber,
               icon: Icons.visibility_rounded,
             );
@@ -207,26 +252,22 @@ class CleaningRecommendationCard extends StatelessWidget {
           final contextNotes = <String>[];
           if (panelTemperature != null && panelTemperature >= 45) {
             contextNotes.add(
-              'module temp ${panelTemperature.toStringAsFixed(1)} °C adds thermal derating',
-            );
-          } else if (ambientTemperature != null) {
-            contextNotes.add(
-              'ambient ${ambientTemperature.toStringAsFixed(1)} °C',
+              'warm panel (${panelTemperature.toStringAsFixed(0)} °C) can also lower output',
             );
           }
           if (humidity != null && humidity >= 75) {
-            contextNotes.add(
-              'high humidity (${humidity.toStringAsFixed(0)}%) increases dust adhesion risk',
-            );
+            contextNotes.add('high humidity (${humidity.toStringAsFixed(0)}%)');
           }
           final extra =
-              contextNotes.isEmpty ? '' : ' (${contextNotes.join('; ')})';
+              contextNotes.isEmpty ? '' : ' Also note: ${contextNotes.join(', ')}.';
 
           return CleaningEvaluationResult(
             status: CleaningStatus.cleaningRequired,
             label: 'CLEANING REQUIRED',
-            explanation:
-                'Measured PV output is at $pct% of expected yield under ${irradianceWm2.toStringAsFixed(0)} W/m² light$extra. Estimated soiling loss from output vs irradiance trend (no direct dust sensor).',
+            simpleHeadline: 'Cleaning may be needed.',
+            explanation: dustLevel == null
+                ? 'Output is around $pct% under good sunlight (${irradianceWm2.toStringAsFixed(0)} W/m²).$extra Dust sensor data is unavailable, so inspect the glass before washing.'
+                : 'Output is around $pct% under good sunlight (${irradianceWm2.toStringAsFixed(0)} W/m²).$extra',
             color: AppTheme.accentRed,
             icon: Icons.cleaning_services_rounded,
           );
@@ -236,8 +277,9 @@ class CleaningRecommendationCard extends StatelessWidget {
           return CleaningEvaluationResult(
             status: CleaningStatus.cleaningRequired,
             label: 'CLEANING REQUIRED',
+            simpleHeadline: 'Cleaning may be needed.',
             explanation:
-                'Scheduled maintenance interval reached ($daysSinceCleaned days since last wash). Cleaning is advised.',
+                'It has been $daysSinceCleaned days since the last recorded cleaning. A routine check is advised.',
             color: AppTheme.accentRed,
             icon: Icons.cleaning_services_rounded,
           );
@@ -246,31 +288,37 @@ class CleaningRecommendationCard extends StatelessWidget {
         return const CleaningEvaluationResult(
           status: CleaningStatus.cleaningNotRequired,
           label: 'CLEANING NOT REQUIRED',
+          simpleHeadline: 'Panel performance looks normal.',
           explanation:
-              'Array electrical output aligns with live solar irradiance. Panel surface efficiency appears nominal.',
+              'Your panel output matches the available sunlight. No cleaning is needed right now.',
           color: AppTheme.accentGreen,
           icon: Icons.verified_rounded,
         );
       }
 
-      return const CleaningEvaluationResult(
+      return CleaningEvaluationResult(
         status: CleaningStatus.monitoring,
         label: 'MONITORING',
-        explanation:
-            'Irradiance channel active, waiting for matching panel voltage and current readings to quantify surface losses.',
+        simpleHeadline: cloudyNow
+            ? 'Clouds may be reducing sunlight.'
+            : 'Not enough data to make a recommendation.',
+        explanation: cloudyNow
+            ? 'Cloud cover is around ${cloudCoverPct.round()}%. Waiting for matching voltage and current readings too.'
+            : 'Light reading is active, waiting for matching voltage and current readings.',
         color: AppTheme.accentAmber,
-        icon: Icons.visibility_rounded,
+        icon: cloudyNow ? Icons.cloud_rounded : Icons.visibility_rounded,
       );
     }
 
     // No pyranometer/irradiance sensor connected.
     if (hasElectricalPower && ratedCapacityKwp > 0) {
-      if (daysSinceCleaned != null && daysSinceCleaned >= 14) {
+      if (daysSinceCleaned != null && daysSinceCleaned >= 14 && !cloudyNow) {
         return CleaningEvaluationResult(
           status: CleaningStatus.cleaningRequired,
           label: 'CLEANING REQUIRED',
+          simpleHeadline: 'Cleaning may be needed.',
           explanation:
-              '$daysSinceCleaned days elapsed since the last logged wash. Routine array cleaning recommended.',
+              'It has been $daysSinceCleaned days since the last recorded wash. Consider inspecting your solar panel.',
           color: AppTheme.accentRed,
           icon: Icons.cleaning_services_rounded,
         );
@@ -280,20 +328,48 @@ class CleaningRecommendationCard extends StatelessWidget {
         return const CleaningEvaluationResult(
           status: CleaningStatus.cleaningNotRequired,
           label: 'CLEANING NOT REQUIRED',
+          simpleHeadline: 'Panel performance looks normal.',
           explanation:
-              'Measured array power exceeds 60% of rated capacity with no overdue maintenance interval.',
+              'Your panel is generating steady power (over 60% of its rated capacity).',
           color: AppTheme.accentGreen,
           icon: Icons.verified_rounded,
+        );
+      }
+
+      if (cloudyNow || lowExternalSun) {
+        return CleaningEvaluationResult(
+          status: CleaningStatus.monitoring,
+          label: 'MONITORING',
+          simpleHeadline: 'Clouds may be reducing sunlight.',
+          explanation: cloudyNow
+              ? 'Weather data shows about ${cloudCoverPct.round()}% cloud cover, so lower power may be from clouds rather than dirt.'
+              : 'Estimated sunlight outside is low right now, so low power does not mean the panel is dirty.',
+          color: AppTheme.secondaryBlue,
+          icon: Icons.cloud_rounded,
         );
       }
 
       return const CleaningEvaluationResult(
         status: CleaningStatus.monitoring,
         label: 'MONITORING',
+        simpleHeadline: 'Not enough data to make a recommendation.',
         explanation:
-            'Electrical telemetry is active. Without an irradiance sensor, awaiting peak daytime generation before flagging surface cleaning.',
+            'Power is active, but a sunlight or dust sensor is not connected yet to check if the panel needs cleaning.',
         color: AppTheme.accentAmber,
         icon: Icons.visibility_rounded,
+      );
+    }
+
+    if (cloudyNow || lowExternalSun) {
+      return CleaningEvaluationResult(
+        status: CleaningStatus.monitoring,
+        label: 'MONITORING',
+        simpleHeadline: 'Clouds may be reducing sunlight.',
+        explanation: cloudyNow
+            ? 'Open-Meteo shows about ${cloudCoverPct.round()}% cloud cover right now. More clouds can mean less sunlight.'
+            : 'Estimated sunlight is low right now.',
+        color: AppTheme.secondaryBlue,
+        icon: Icons.cloud_rounded,
       );
     }
 
@@ -301,8 +377,9 @@ class CleaningRecommendationCard extends StatelessWidget {
       return const CleaningEvaluationResult(
         status: CleaningStatus.monitoring,
         label: 'MONITORING',
+        simpleHeadline: 'Not enough data to make a recommendation.',
         explanation:
-            'Panel voltage telemetry is active, while current and irradiance sensors are missing for full soiling analysis.',
+            'Voltage is reporting, but current and sunlight readings are needed before recommending cleaning.',
         color: AppTheme.accentAmber,
         icon: Icons.visibility_rounded,
       );
@@ -311,8 +388,9 @@ class CleaningRecommendationCard extends StatelessWidget {
     return const CleaningEvaluationResult(
       status: CleaningStatus.insufficientData,
       label: 'INSUFFICIENT DATA',
+      simpleHeadline: 'Not enough data to make a recommendation.',
       explanation:
-          'Environmental node is connected, but solar electrical (V/I) and irradiance sensors are unavailable to assess panel cleanliness.',
+          'Weather sensors are connected, but solar power and dust readings are not available yet.',
       color: AppTheme.textSecond,
       icon: Icons.info_outline_rounded,
     );
@@ -346,6 +424,9 @@ class CleaningRecommendationCard extends StatelessWidget {
       ambientTemperature: ambientTemperature,
       humidity: humidity,
       panelTemperature: panelTemperature,
+      dustLevel: dustLevel,
+      cloudCoverPct: cloudCoverPct,
+      openMeteoRadiationWm2: openMeteoRadiationWm2,
       history: history,
       soilingDetected: soilingDetected,
       electricalUnitsUnverified: electricalUnitsUnverified,
@@ -437,13 +518,56 @@ class CleaningRecommendationCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
+            result.simpleHeadline,
+            key: const Key('cleaning_simple_headline'),
+            style: const TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
             result.explanation,
             style: const TextStyle(
               fontSize: 13,
-              color: AppTheme.textPrimary,
+              color: AppTheme.textSecond,
               height: 1.45,
             ),
           ),
+          if (dustLevel == null) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('dust_unavailable_note'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppTheme.veryLightSky,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppTheme.divider),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.sensors_off_rounded,
+                    size: 14,
+                    color: AppTheme.secondaryBlue,
+                  ),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Dust information is unavailable.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.secondaryBlue,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Container(
             width: double.infinity,
@@ -593,7 +717,7 @@ class CleaningRecommendationCard extends StatelessWidget {
                     icon: const Icon(Icons.cleaning_services_rounded, size: 16),
                     label: const Text('View Cleaning Services'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.deepBurgundy,
+                      backgroundColor: AppTheme.primaryDarkBlue,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 10,
@@ -607,7 +731,7 @@ class CleaningRecommendationCard extends StatelessWidget {
                     icon: const Icon(Icons.cleaning_services_outlined, size: 16),
                     label: const Text('Record Panel Cleaning'),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.deepBurgundy,
+                      foregroundColor: AppTheme.primaryDarkBlue,
                       side: const BorderSide(color: AppTheme.divider),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,

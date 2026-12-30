@@ -4,12 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/theme.dart';
+import '../providers/air_quality_provider.dart';
 import '../providers/cleaning_services_provider.dart';
 import '../providers/customer_auth_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/weather_provider.dart';
 import '../widgets/data_source_widgets.dart';
 import '../widgets/pristine_brand_mark.dart';
+import 'air_quality_screen.dart';
 import 'customer_login_screen.dart';
 import 'firebase_auth_screen.dart';
 import 'overview_screen.dart';
@@ -18,11 +21,12 @@ import 'readings_screen.dart';
 import 'services_screen.dart';
 import 'settings_screen.dart';
 
-/// HomeShell — Four-destination industrial navigation shell:
+/// HomeShell — Five-destination navigation shell:
 ///   0: Overview
 ///   1: Readings
-///   2: Profile
-///   3: Services
+///   2: Air Quality
+///   3: Profile
+///   4: Services
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -46,6 +50,11 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Readings',
       icon: Icons.sensors_outlined,
       activeIcon: Icons.sensors_rounded,
+    ),
+    (
+      label: 'Air Quality',
+      icon: Icons.air_outlined,
+      activeIcon: Icons.air_rounded,
     ),
     (
       label: 'Profile',
@@ -143,17 +152,21 @@ class _HomeShellState extends State<HomeShell> {
     switch (_selectedIndex) {
       case 0:
         return OverviewScreen(
-          onViewCleaningServices: () => _selectIndex(3),
+          onOpenAirQuality: () => _selectIndex(2),
+          onViewCleaningServices: () => _selectIndex(4),
         );
       case 1:
         return const ReadingsScreen();
       case 2:
-        return const ProfileScreen(embedded: true);
+        return const AirQualityScreen();
       case 3:
+        return const ProfileScreen(embedded: true);
+      case 4:
         return const ServicesScreen();
       default:
         return OverviewScreen(
-          onViewCleaningServices: () => _selectIndex(3),
+          onOpenAirQuality: () => _selectIndex(2),
+          onViewCleaningServices: () => _selectIndex(4),
         );
     }
   }
@@ -170,9 +183,16 @@ class _HomeShellState extends State<HomeShell> {
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.f5): () => esp32.refresh(),
-        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () =>
-            esp32.refresh(),
+        const SingleActivator(LogicalKeyboardKey.f5): () {
+          esp32.refresh();
+          context.read<WeatherProvider>().refresh();
+          context.read<AirQualityProvider>().refresh();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
+          esp32.refresh();
+          context.read<WeatherProvider>().refresh();
+          context.read<AirQualityProvider>().refresh();
+        },
         const SingleActivator(LogicalKeyboardKey.digit1, alt: true): () =>
             _selectIndex(0),
         const SingleActivator(LogicalKeyboardKey.digit2, alt: true): () =>
@@ -181,6 +201,8 @@ class _HomeShellState extends State<HomeShell> {
             _selectIndex(2),
         const SingleActivator(LogicalKeyboardKey.digit4, alt: true): () =>
             _selectIndex(3),
+        const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () =>
+            _selectIndex(4),
       },
       child: Focus(
         autofocus: true,
@@ -188,17 +210,20 @@ class _HomeShellState extends State<HomeShell> {
           backgroundColor: AppTheme.bgDeep,
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            backgroundColor: AppTheme.bgCard,
+            backgroundColor: AppTheme.primaryDarkBlue,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            toolbarHeight: 64,
-            bottom: const PreferredSize(
-              preferredSize: Size.fromHeight(1),
-              child: Divider(height: 1, color: AppTheme.divider),
+            toolbarHeight: 66,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(2),
+              child: Container(
+                height: 2,
+                color: AppTheme.daylightBlue.withValues(alpha: 0.65),
+              ),
             ),
             title: Row(
               children: [
-                const PristineBrandMark(size: 32),
+                const PristineBrandMark(size: 34),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -209,9 +234,9 @@ class _HomeShellState extends State<HomeShell> {
                         'Pristine',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 16.5,
                           fontWeight: FontWeight.w800,
-                          color: AppTheme.textPrimary,
+                          color: Colors.white,
                           letterSpacing: -0.2,
                         ),
                       ),
@@ -220,10 +245,10 @@ class _HomeShellState extends State<HomeShell> {
                         '${_formatHeaderDate(_now)} · ${_formatHeaderTime(_now)}',
                         key: const Key('header_date_time'),
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textSecond,
+                          fontWeight: FontWeight.w500,
+                          color: AppTheme.lightSkyBlue.withValues(alpha: 0.90),
                         ),
                       ),
                     ],
@@ -234,6 +259,7 @@ class _HomeShellState extends State<HomeShell> {
             actions: [
               DataSourceChip(
                 mode: esp32.dataSourceMode,
+                onDarkSurface: true,
                 onTap: () => showDataSourceDialog(context),
               ),
               const SizedBox(width: 4),
@@ -244,8 +270,8 @@ class _HomeShellState extends State<HomeShell> {
                 surfaceTintColor: Colors.transparent,
                 icon: const Icon(
                   Icons.account_circle_outlined,
-                  color: AppTheme.deepBurgundy,
-                  size: 24,
+                  color: AppTheme.sunriseYellow,
+                  size: 25,
                 ),
                 onSelected: (value) {
                   switch (value) {
@@ -266,7 +292,7 @@ class _HomeShellState extends State<HomeShell> {
                           Icon(
                             Icons.login_rounded,
                             size: 18,
-                            color: AppTheme.deepBurgundy,
+                            color: AppTheme.primaryDarkBlue,
                           ),
                           SizedBox(width: 10),
                           Text('Sign In'),
@@ -281,7 +307,7 @@ class _HomeShellState extends State<HomeShell> {
                           Icon(
                             Icons.logout_rounded,
                             size: 18,
-                            color: AppTheme.deepBurgundy,
+                            color: AppTheme.secondaryBlue,
                           ),
                           SizedBox(width: 10),
                           Text('Log Out'),
@@ -295,7 +321,7 @@ class _HomeShellState extends State<HomeShell> {
                         Icon(
                           Icons.settings_outlined,
                           size: 18,
-                          color: AppTheme.textPrimary,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                         SizedBox(width: 10),
                         Text('Settings'),
@@ -315,23 +341,24 @@ class _HomeShellState extends State<HomeShell> {
                       selectedIndex: _selectedIndex,
                       onDestinationSelected: _selectIndex,
                       extended: extendedRail,
-                      backgroundColor: AppTheme.bgCard,
-                      indicatorColor: AppTheme.warmBeige,
+                      backgroundColor: AppTheme.primaryDarkBlue,
+                      indicatorColor:
+                          AppTheme.sunriseYellow.withValues(alpha: 0.18),
                       selectedIconTheme: const IconThemeData(
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.sunriseYellow,
                       ),
-                      unselectedIconTheme: const IconThemeData(
-                        color: AppTheme.iconInactive,
+                      unselectedIconTheme: IconThemeData(
+                        color: AppTheme.lightSkyBlue.withValues(alpha: 0.78),
                       ),
                       selectedLabelTextStyle: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.sunriseYellow,
                       ),
-                      unselectedLabelTextStyle: const TextStyle(
+                      unselectedLabelTextStyle: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: AppTheme.textSecond,
+                        color: AppTheme.lightSkyBlue.withValues(alpha: 0.78),
                       ),
                       destinations: _destinations
                           .map(
@@ -343,7 +370,10 @@ class _HomeShellState extends State<HomeShell> {
                           )
                           .toList(growable: false),
                     ),
-                    const VerticalDivider(width: 1, color: AppTheme.divider),
+                    const VerticalDivider(
+                      width: 1,
+                      color: AppTheme.secondaryBlue,
+                    ),
                     Expanded(child: _buildActiveScreen()),
                   ],
                 )
@@ -352,16 +382,16 @@ class _HomeShellState extends State<HomeShell> {
               ? null
               : Container(
                   decoration: const BoxDecoration(
-                    color: AppTheme.bgCard,
+                    color: AppTheme.primaryDarkBlue,
                     border: Border(
-                      top: BorderSide(color: AppTheme.divider, width: 1),
+                      top: BorderSide(color: AppTheme.secondaryBlue, width: 1),
                     ),
                   ),
                   child: NavigationBar(
                     key: const Key('pristine_nav_bar'),
                     selectedIndex: _selectedIndex,
                     onDestinationSelected: _selectIndex,
-                    backgroundColor: AppTheme.bgCard,
+                    backgroundColor: AppTheme.primaryDarkBlue,
                     surfaceTintColor: Colors.transparent,
                     elevation: 0,
                     destinations: _destinations

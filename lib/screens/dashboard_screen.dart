@@ -182,13 +182,13 @@ class DashboardScreen extends StatelessWidget {
                                         height: 16,
                                         child: CircularProgressIndicator(
                                           strokeWidth: 2,
-                                          color: AppTheme.deepBurgundy,
+                                          color: AppTheme.primaryDarkBlue,
                                         ),
                                       )
                                     : const Icon(
                                         Icons.refresh_rounded,
                                         size: 18,
-                                        color: AppTheme.deepBurgundy,
+                                        color: AppTheme.primaryDarkBlue,
                                       ),
                               ),
                             ],
@@ -537,7 +537,7 @@ class _DashboardDeviceSelectorCard extends StatelessWidget {
               const Icon(
                 Icons.developer_board_rounded,
                 size: 18,
-                color: AppTheme.deepBurgundy,
+                color: AppTheme.primaryDarkBlue,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -594,7 +594,7 @@ class _DashboardDeviceSelectorCard extends StatelessWidget {
                           ),
                         ),
                         selected: s.device.id == selected.id,
-                        selectedColor: AppTheme.deepBurgundy,
+                        selectedColor: AppTheme.primaryDarkBlue,
                         backgroundColor: AppTheme.bgDeep,
                         onSelected: (_) => esp32.selectDevice(s.device.id),
                       ),
@@ -644,7 +644,7 @@ class _SavedDevicesOverviewCard extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.deepBurgundy,
+                  color: AppTheme.primaryDarkBlue,
                 ),
               ),
             ],
@@ -669,7 +669,7 @@ class _SavedDevicesOverviewCard extends StatelessWidget {
                               : Icons.radio_button_off_rounded,
                           size: 16,
                           color: isSel
-                              ? AppTheme.deepBurgundy
+                              ? AppTheme.primaryDarkBlue
                               : AppTheme.textSecond,
                         ),
                         const SizedBox(width: 8),
@@ -932,7 +932,7 @@ class _EmptyDashboardCard extends StatelessWidget {
           const Icon(
             Icons.dashboard_customize_rounded,
             size: 36,
-            color: AppTheme.deepBurgundy,
+            color: AppTheme.primaryDarkBlue,
           ),
           const SizedBox(height: 10),
           const Text(

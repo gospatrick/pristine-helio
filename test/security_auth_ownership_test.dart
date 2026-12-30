@@ -650,8 +650,8 @@ void main() {
         child: const PristineHelioApp(),
       ),
     );
-    // Advance past the 2400ms animated solar splash sequence + 420ms fade-out.
-    for (var i = 0; i < 32; i++) {
+    // Advance past the 7500ms minimum sunrise splash display + 360ms fade-out.
+    for (var i = 0; i < 82; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
@@ -1227,6 +1227,30 @@ class _SpyFirebaseRealtimeService implements FirebaseRealtimeService {
 
   @override
   bool get isSolarMonitoringStreaming => false;
+
+  @override
+  bool get isDeviceNodeStreaming => false;
+
+  @override
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  }) async {}
+
+  @override
+  Future<void> stopDeviceNodeStream() async {}
+
+  @override
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) =>
+      const [];
 
   @override
   Future<void> startSolarMonitoringStream({

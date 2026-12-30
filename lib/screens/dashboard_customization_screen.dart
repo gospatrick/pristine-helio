@@ -28,11 +28,10 @@ class DashboardCustomizationScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgDeep,
-        elevation: 0,
         title: const Text('Customize Dashboard'),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppTheme.sunriseYellow),
             onPressed: () => _restoreDefaults(context, config),
             child: const Text('Reset'),
           ),
@@ -88,13 +87,13 @@ class DashboardCustomizationScreen extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(7),
                             decoration: BoxDecoration(
-                              color: AppTheme.warmBeige.withValues(alpha: 0.55),
+                              color: AppTheme.lightSkyBlue.withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Icon(
                               widgetType.icon,
                               size: 16,
-                              color: AppTheme.deepBurgundy,
+                              color: AppTheme.primaryDarkBlue,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -127,7 +126,7 @@ class DashboardCustomizationScreen extends StatelessWidget {
                             activeThumbColor: Colors.white,
                             trackColor: WidgetStateProperty.resolveWith((states) {
                               if (states.contains(WidgetState.selected)) {
-                                return AppTheme.deepBurgundy;
+                                return AppTheme.primaryDarkBlue;
                               }
                               return AppTheme.divider;
                             }),
@@ -219,7 +218,7 @@ class _MetricToggleTile extends StatelessWidget {
             activeThumbColor: Colors.white,
             trackColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return AppTheme.deepBurgundy;
+                return AppTheme.primaryDarkBlue;
               }
               return AppTheme.divider;
             }),

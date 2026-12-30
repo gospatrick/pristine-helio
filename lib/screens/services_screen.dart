@@ -62,7 +62,7 @@ class ServicesScreen extends StatelessWidget {
           children: [
             const Icon(
               Icons.support_agent_rounded,
-              color: AppTheme.deepBurgundy,
+              color: AppTheme.primaryDarkBlue,
               size: 22,
             ),
             const SizedBox(width: 8),
@@ -152,7 +152,7 @@ class ServicesScreen extends StatelessWidget {
             FilledButton.icon(
               key: const Key('confirm_external_contact_button'),
               style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.deepBurgundy,
+                backgroundColor: AppTheme.primaryDarkBlue,
               ),
               icon: Icon(
                 hasPhone ? Icons.call_outlined : Icons.email_outlined,
@@ -264,8 +264,8 @@ class ServicesScreen extends StatelessWidget {
                             service.label,
                             style: const TextStyle(fontSize: 11),
                           ),
-                          selectedColor: AppTheme.warmBeige,
-                          checkmarkColor: AppTheme.deepBurgundy,
+                          selectedColor: AppTheme.accentSolarLight,
+                          checkmarkColor: AppTheme.primaryDarkBlue,
                           onSelected: (val) {
                             setDialogState(() {
                               if (val) {
@@ -320,7 +320,7 @@ class ServicesScreen extends StatelessWidget {
               FilledButton(
                 key: const Key('submit_quote_request_button'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.deepBurgundy,
+                  backgroundColor: AppTheme.primaryDarkBlue,
                 ),
                 onPressed: () async {
                   if (!(formKey.currentState?.validate() ?? false)) return;
@@ -378,7 +378,7 @@ class ServicesScreen extends StatelessWidget {
     final isWide = width >= 840;
 
     return RefreshIndicator(
-      color: AppTheme.deepBurgundy,
+      color: AppTheme.primaryDarkBlue,
       backgroundColor: AppTheme.bgCard,
       onRefresh: () => services.loadProviders(
         esp32.firebaseConfig,
@@ -440,7 +440,7 @@ class ServicesScreen extends StatelessWidget {
                             )
                           : const Icon(
                               Icons.refresh_rounded,
-                              color: AppTheme.deepBurgundy,
+                              color: AppTheme.primaryDarkBlue,
                             ),
                     ),
                   ],
@@ -500,7 +500,7 @@ class ServicesScreen extends StatelessWidget {
                         Icon(
                           Icons.science_outlined,
                           size: 18,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                         SizedBox(width: 10),
                         Expanded(
@@ -780,13 +780,13 @@ class _ProviderCard extends StatelessWidget {
                         fit: BoxFit.cover,
                         errorBuilder: (context, error, stackTrace) => const Icon(
                           Icons.cleaning_services_rounded,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                           size: 24,
                         ),
                       )
                     : const Icon(
                         Icons.cleaning_services_rounded,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.primaryDarkBlue,
                         size: 24,
                       ),
               ),
@@ -880,7 +880,7 @@ class _ProviderCard extends StatelessWidget {
                         Icon(
                           service.icon,
                           size: 13,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                         const SizedBox(width: 5),
                         Flexible(
@@ -949,7 +949,7 @@ class _ProviderCard extends StatelessWidget {
                         const Icon(
                           Icons.phone_outlined,
                           size: 14,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -1003,7 +1003,7 @@ class _ProviderCard extends StatelessWidget {
                   icon: const Icon(Icons.phone_forwarded_outlined, size: 16),
                   label: const Text('Contact Company'),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.deepBurgundy,
+                    foregroundColor: AppTheme.primaryDarkBlue,
                     side: const BorderSide(color: AppTheme.divider),
                     padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
@@ -1017,7 +1017,7 @@ class _ProviderCard extends StatelessWidget {
                   icon: const Icon(Icons.request_quote_outlined, size: 16),
                   label: const Text('Request a Quote'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.deepBurgundy,
+                    backgroundColor: AppTheme.primaryDarkBlue,
                     padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
                 ),
@@ -1050,10 +1050,10 @@ class _CategoryFilterChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? AppTheme.deepBurgundy : AppTheme.bgCard,
+          color: selected ? AppTheme.primaryDarkBlue : AppTheme.bgCard,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: selected ? AppTheme.deepBurgundy : AppTheme.divider,
+            color: selected ? AppTheme.primaryDarkBlue : AppTheme.divider,
           ),
         ),
         child: Text(
@@ -1084,7 +1084,7 @@ class _ContactInfoTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 16, color: AppTheme.deepBurgundy),
+        Icon(icon, size: 16, color: AppTheme.primaryDarkBlue),
         const SizedBox(width: 8),
         Text(
           '$label: ',
@@ -1133,7 +1133,7 @@ class _RequestsTrackerCard extends StatelessWidget {
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.0,
-              color: AppTheme.deepBurgundy,
+              color: AppTheme.primaryDarkBlue,
             ),
           ),
           const SizedBox(height: 12),

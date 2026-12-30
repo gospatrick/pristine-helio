@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import '../models/esp32_device.dart';
@@ -113,8 +114,10 @@ class HttpCustomerAuthService implements CustomerAuthService {
     _requireAuthConfig(config);
     if (!config.hasBackendFunctionsUrl) {
       throw const CustomerAuthException(
-        'backend-unconfigured',
-        'Configure the trusted Cloud Functions HTTPS URL in Firebase Setup.',
+        'spark-mode-no-functions',
+        'This action requires an optional backend URL. On the Firebase Spark free tier, '
+        'assign device ownership directly in Firebase Realtime Database '
+        '(/devices/{deviceId}/ownerUid and /user_devices/{uid}).',
       );
     }
   }
@@ -133,6 +136,13 @@ class HttpCustomerAuthService implements CustomerAuthService {
         return 'This customer account has been disabled.';
       case 'TOO_MANY_ATTEMPTS_TRY_LATER':
         return 'Too many attempts. Please wait a few minutes and try again.';
+      case 'QUOTA_EXCEEDED':
+      case 'BANDWIDTH_LIMIT_EXCEEDED':
+      case 'EXCEEDED_QUOTA':
+      case 'HTTP_429':
+      case 'HTTP_402':
+      case 'HTTP_503':
+        return 'Firebase Spark free-tier quota limit reached. Cached readings and Open-Meteo environmental data remain available.';
       case 'TOKEN_EXPIRED':
       case 'INVALID_ID_TOKEN':
       case 'UNAUTHENTICATED':
@@ -273,6 +283,15 @@ class HttpCustomerAuthService implements CustomerAuthService {
           'Permission denied reading authorized Firebase records.',
         );
       }
+      if (resp.statusCode == 429 ||
+          resp.statusCode == 402 ||
+          resp.statusCode == 503) {
+        throw CustomerAuthException(
+          'QUOTA_EXCEEDED',
+          'Firebase Spark free-tier quota limit reached (HTTP ${resp.statusCode}). '
+          'Cached readings and Open-Meteo environmental data remain available.',
+        );
+      }
       if (resp.statusCode != 200) {
         throw CustomerAuthException(
           'HTTP_${resp.statusCode}',
@@ -298,7 +317,13 @@ class HttpCustomerAuthService implements CustomerAuthService {
     required String email,
     required String password,
   }) async {
-    _requireFunctionsConfig(config);
+    if (config.hasBackendFunctionsUrl) {
+      _requireFunctionsConfig(config);
+    } else {
+      // Spark free-tier native registration: direct Firebase Auth + RTDB profile
+      // without requiring Cloud Functions or Cloud Run (Blaze).
+      _requireAuthConfig(config);
+    }
     final apiKey = config.apiKey.trim();
     final signUpUri = Uri.parse(
       'https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$apiKey',
@@ -317,26 +342,63 @@ class HttpCustomerAuthService implements CustomerAuthService {
     final cleanUsername = username.trim().toLowerCase();
 
     try {
-      await _postJson(
-        config.buildBackendUri(
-          '/api/v1/customers/profile/reserve',
-          'reserveUsernameAndCreateProfile',
-        ),
-        config.useCloudRunApi
-            ? {
-                'full_name': fullName.trim(),
-                'username': cleanUsername,
-              }
-            : {
-                'fullName': fullName.trim(),
-                'username': cleanUsername,
-              },
-        bearerToken: idToken,
-        appCheckToken: config.appCheckToken,
-      );
+      if (config.hasBackendFunctionsUrl) {
+        await _postJson(
+          config.buildBackendUri(
+            '/api/v1/customers/profile/reserve',
+            'reserveUsernameAndCreateProfile',
+          ),
+          config.useCloudRunApi
+              ? {
+                  'full_name': fullName.trim(),
+                  'username': cleanUsername,
+                }
+              : {
+                  'fullName': fullName.trim(),
+                  'username': cleanUsername,
+                },
+          bearerToken: idToken,
+          appCheckToken: config.appCheckToken,
+        );
+      } else {
+        // Spark no-cost flow: update displayName via Firebase Auth and save
+        // minimal profile in RTDB /users/{uid} (never stores password or role).
+        final updateAuthUri = Uri.parse(
+          'https://identitytoolkit.googleapis.com/v1/accounts:update?key=$apiKey',
+        );
+        try {
+          await _postJson(updateAuthUri, {
+            'idToken': idToken,
+            'displayName': fullName.trim(),
+            'returnSecureToken': false,
+          });
+        } catch (_) {}
+
+        try {
+          final profileUri = config.buildDatabaseRestUri(
+            '/users/$uid',
+            idToken: idToken,
+          );
+          await performPlatformHttp(
+            method: 'PUT',
+            uri: profileUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'uid': uid,
+              'fullName': fullName.trim(),
+              'username': cleanUsername,
+              'email': email.trim(),
+              'createdAt': DateTime.now().toUtc().toIso8601String(),
+            }),
+            timeout: const Duration(seconds: 8),
+          );
+        } catch (_) {
+          // Non-fatal if RTDB rules restrict direct customer writes to /users.
+        }
+      }
       await sendEmailVerification(config: config, idToken: idToken);
     } catch (e) {
-      // Roll back Auth user cleanly if username reservation fails so no orphan
+      // Roll back Auth user cleanly if profile reservation fails so no orphan
       // unprofiled auth record remains.
       try {
         final deleteUri = Uri.parse(
@@ -519,6 +581,106 @@ class HttpCustomerAuthService implements CustomerAuthService {
     return reloadAccountStatus(config: config, session: refreshed);
   }
 
+  /// Validates strictly whether [rawDeviceNode] (from `/devices/{deviceId}`)
+  /// belongs to [uid] without ever claiming an unowned device or another
+  /// customer's device.
+  ///
+  /// Supports:
+  /// 1. Explicit `ownerUid` on `/devices/{deviceId}` (or `metadata.ownerUid`).
+  /// 2. Root `/user_devices/{uid}/{deviceId}: true` ([isMappedInRootUserDevices])
+  ///    provided `/devices/{deviceId}` is not owned by a different UID.
+  /// 3. Nested `/devices/{deviceId}/user_devices` mapping [uid] provided
+  ///    `/devices/{deviceId}` is not owned by a different UID.
+  static bool validateDeviceOwnership(
+    Map<String, dynamic> rawDeviceNode,
+    String uid, {
+    bool isMappedInRootUserDevices = false,
+  }) {
+    final cleanUid = uid.trim();
+    if (cleanUid.isEmpty) return false;
+
+    final metadata = rawDeviceNode['metadata'] is Map
+        ? rawDeviceNode['metadata'] as Map
+        : null;
+    final rawOwner = rawDeviceNode['ownerUid'] ??
+        rawDeviceNode['owner_uid'] ??
+        metadata?['ownerUid'] ??
+        metadata?['owner_uid'];
+    final explicitOwnerUid = rawOwner?.toString().trim() ?? '';
+
+    // Rule 1: Never claim a device explicitly owned by another customer.
+    if (explicitOwnerUid.isNotEmpty) {
+      return explicitOwnerUid == cleanUid;
+    }
+
+    // Rule 2: Authenticated read of `/user_devices/{uid}` confirmed `{deviceId: true}`.
+    if (isMappedInRootUserDevices) {
+      return true;
+    }
+
+    // Rule 3: When ownerUid is absent and root `/user_devices/{uid}` is absent,
+    // require an explicit mapping inside `/devices/{deviceId}/user_devices`.
+    final nestedUserDevices = rawDeviceNode['user_devices'];
+    if (nestedUserDevices is Map) {
+      final direct = nestedUserDevices[cleanUid];
+      if (direct == true) return true;
+      if (direct is Map && direct['active'] != false) return true;
+      final mappedOwner = (nestedUserDevices['uid'] ??
+              nestedUserDevices['ownerUid'] ??
+              nestedUserDevices['owner_uid'])
+          ?.toString()
+          .trim();
+      if (mappedOwner == cleanUid) return true;
+      return false;
+    }
+    if (nestedUserDevices is List) {
+      return nestedUserDevices.any((e) => e?.toString().trim() == cleanUid);
+    }
+
+    return false;
+  }
+
+  /// Extracts the newest reading from a raw `/devices/{deviceId}` JSON node
+  /// checking `latest`, `sensorData`, and `telemetry`.
+  static SensorReading? _extractInitialReadingFromDeviceNode(
+    Map<String, dynamic> rawDev,
+  ) {
+    Map<dynamic, dynamic>? candidate;
+    final latest = rawDev['latest'];
+    if (latest is Map && latest.isNotEmpty) {
+      candidate = latest;
+    }
+    if (candidate == null && rawDev['sensorData'] is Map) {
+      final sd = rawDev['sensorData'] as Map;
+      if (sd.isNotEmpty) {
+        final hasNestedMaps = sd.values.any((v) => v is Map);
+        if (hasNestedMaps) {
+          final keys = sd.keys.map((k) => k.toString()).toList()..sort();
+          for (final k in keys.reversed) {
+            final v = sd[k];
+            if (v is Map && v.isNotEmpty) {
+              candidate = v;
+              break;
+            }
+          }
+        } else {
+          candidate = sd;
+        }
+      }
+    }
+    if (candidate == null && rawDev['telemetry'] is Map) {
+      final tel = rawDev['telemetry'] as Map;
+      if (tel.isNotEmpty) candidate = tel;
+    }
+    if (candidate == null) return null;
+    try {
+      final reading = SensorReading.fromFirebaseDeviceTelemetry(candidate);
+      return reading.activeChannelCount > 0 ? reading : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Future<List<Esp32Device>> fetchOwnedDevices({
     required FirebaseProjectConfig config,
@@ -526,63 +688,119 @@ class HttpCustomerAuthService implements CustomerAuthService {
   }) async {
     _requireAuthConfig(config);
     if (config.useCloudRunApi && config.hasBackendFunctionsUrl) {
-      final json = await _getJson(
-        config.buildBackendUri('/api/v1/customers/me/devices', 'listDevices'),
-        bearerToken: session.idToken,
-        appCheckToken: config.appCheckToken,
-      );
-      final rawList = json['devices'];
-      if (rawList is List) {
-        return rawList
-            .whereType<Map<String, dynamic>>()
-            .map(
-              (d) => Esp32Device.fromJson({
-                ...d,
-                'id': (d['device_id'] ?? d['id'] ?? '').toString(),
-                'name': (d['display_name'] ?? d['name'] ?? d['device_id'] ?? '')
-                    .toString(),
-                'ownerUid': d['owner_uid'] ?? d['ownerUid'],
-              }),
-            )
-            .where((d) => d.id.isNotEmpty && d.ownerUid == session.uid)
-            .toList(growable: false);
+      try {
+        final json = await _getJson(
+          config.buildBackendUri('/api/v1/customers/me/devices', 'listDevices'),
+          bearerToken: session.idToken,
+          appCheckToken: config.appCheckToken,
+        );
+        final rawList = json['devices'];
+        if (rawList is List) {
+          return rawList
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (d) => Esp32Device.fromJson({
+                  ...d,
+                  'id': (d['device_id'] ?? d['id'] ?? '').toString(),
+                  'name':
+                      (d['display_name'] ?? d['name'] ?? d['device_id'] ?? '')
+                          .toString(),
+                  'ownerUid': d['owner_uid'] ?? d['ownerUid'],
+                }),
+              )
+              .where((d) => d.id.isNotEmpty && d.ownerUid == session.uid)
+              .toList(growable: false);
+        }
+      } on CustomerAuthException catch (e) {
+        if (e.code == 'UNAUTHENTICATED' || e.code == 'FORBIDDEN') rethrow;
+      } catch (_) {
+        // Fall back to direct Firebase RTDB ownership resolution below.
       }
     }
 
-    final indexUri = config.buildDatabaseRestUri(
-      '/user_devices/${session.uid}',
-      idToken: session.idToken,
-    );
-    final indexData = await _getRtdbJson(indexUri);
-    if (indexData is! Map) {
-      return const <Esp32Device>[];
+    // 1. Collect candidate device IDs from root `/user_devices/{uid}` (existing
+    //    multi-device index) without aborting if root index is absent/denied.
+    final candidateIds = LinkedHashSet<String>();
+    final rootMappedIds = <String>{};
+    try {
+      final indexUri = config.buildDatabaseRestUri(
+        '/user_devices/${session.uid}',
+        idToken: session.idToken,
+      );
+      final indexData = await _getRtdbJson(indexUri);
+      if (indexData is Map) {
+        for (final entry in indexData.entries) {
+          final isActive = entry.value == true ||
+              (entry.value is Map && entry.value['active'] != false);
+          if (!isActive) continue;
+          final deviceId = entry.key.toString().trim();
+          if (deviceId.isNotEmpty) {
+            candidateIds.add(deviceId);
+            rootMappedIds.add(deviceId);
+          }
+        }
+      }
+    } catch (_) {
+      // Root `/user_devices/{uid}` may be absent when ownership lives under
+      // `/devices/{deviceId}/user_devices`. Still probe the configured device
+      // ID below under Firebase security rules using the customer's idToken.
+    }
+
+    // 2. Always include the configured device ID (default `SOLAR_001`) so a
+    //    device mapped via `/devices/SOLAR_001/ownerUid` or nested
+    //    `/devices/SOLAR_001/user_devices` is securely discovered.
+    final configuredDeviceId = config.solarMonitoringDeviceId.trim().isNotEmpty
+        ? config.solarMonitoringDeviceId.trim()
+        : FirebaseProjectConfig.defaultSolarMonitoringDeviceId;
+    if (configuredDeviceId.isNotEmpty) {
+      candidateIds.add(configuredDeviceId);
     }
 
     final owned = <Esp32Device>[];
-    for (final entry in indexData.entries) {
-      if (entry.value != true) continue;
-      final deviceId = entry.key.toString().trim();
-      if (deviceId.isEmpty) continue;
+    for (final deviceId in candidateIds) {
       try {
         final devUri = config.buildDatabaseRestUri(
           '/devices/$deviceId',
           idToken: session.idToken,
         );
         final rawDev = await _getRtdbJson(devUri);
+        final isRootMapped = rootMappedIds.contains(deviceId);
         if (rawDev is Map<String, dynamic>) {
+          if (!validateDeviceOwnership(
+            rawDev,
+            session.uid,
+            isMappedInRootUserDevices: isRootMapped,
+          )) {
+            continue;
+          }
+          final metadata = rawDev['metadata'] is Map
+              ? Map<String, dynamic>.from(rawDev['metadata'] as Map)
+              : null;
           final merged = <String, dynamic>{
             ...rawDev,
+            if (metadata != null) ...metadata,
             'id': deviceId,
-            if (rawDev['metadata'] is Map<String, dynamic>)
-              ...(rawDev['metadata'] as Map<String, dynamic>),
+            'ownerUid': session.uid,
           };
-          final device = Esp32Device.fromJson(merged);
-          if (device.ownerUid == session.uid) {
-            owned.add(device);
-          }
+          final initialReading = _extractInitialReadingFromDeviceNode(rawDev);
+          final device = Esp32Device.fromJson(merged).copyWith(
+            ownerUid: session.uid,
+            lastReading: initialReading,
+          );
+          owned.add(device);
+        } else if (rawDev == null && isRootMapped) {
+          // Device is explicitly assigned in `/user_devices/{uid}/{deviceId}: true`
+          // even before `/devices/{deviceId}/metadata` is populated.
+          owned.add(
+            Esp32Device(
+              id: deviceId,
+              name: deviceId == 'SOLAR_001' ? 'Solar Unit 01' : deviceId,
+              ownerUid: session.uid,
+            ),
+          );
         }
       } catch (_) {
-        // Ignore devices denied by security rules.
+        // Ignore devices denied by Firebase security rules (HTTP 401/403).
       }
     }
     return owned;

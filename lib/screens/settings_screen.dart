@@ -114,7 +114,7 @@ class SettingsScreen extends StatelessWidget {
                 children: [
                   _ActionTile(
                     icon: Icons.badge_outlined,
-                    color: AppTheme.deepBurgundy,
+                    color: AppTheme.primaryDarkBlue,
                     title: 'Customer & Site Profile',
                     subtitle:
                         '${settings.profile.name} · ${settings.profile.capacityKwp.toStringAsFixed(1)} kWp',
@@ -160,7 +160,7 @@ class SettingsScreen extends StatelessWidget {
               child: _SwitchTile(
                 key: const Key('notifications_switch'),
                 icon: Icons.notifications_active_outlined,
-                color: AppTheme.deepBurgundy,
+                color: AppTheme.primaryDarkBlue,
                 title: 'Maintenance & Alert Notifications',
                 subtitle: 'Surface cleaning and node offline alerts',
                 value: settings.notificationsEnabled,
@@ -192,7 +192,7 @@ class SettingsScreen extends StatelessWidget {
                   const Divider(height: 1, color: AppTheme.divider),
                   _InfoTile(
                     icon: Icons.palette_outlined,
-                    color: AppTheme.deepBurgundy,
+                    color: AppTheme.primaryDarkBlue,
                     title: 'Theme Appearance',
                     trailing: Container(
                       padding: const EdgeInsets.symmetric(
@@ -209,7 +209,7 @@ class SettingsScreen extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.deepBurgundy,
+                          color: AppTheme.primaryDarkBlue,
                         ),
                       ),
                     ),
@@ -251,7 +251,7 @@ class SettingsScreen extends StatelessWidget {
                         : Icons.sensors_rounded,
                     color: esp32.isDemoMode
                         ? AppTheme.accentAmber
-                        : AppTheme.deepBurgundy,
+                        : AppTheme.primaryDarkBlue,
                     title: 'Data Source Mode',
                     subtitle: esp32.dataSourceMode.label,
                     onTap: () => showDataSourceDialog(context),
@@ -301,7 +301,7 @@ class SettingsScreen extends StatelessWidget {
               child: _ActionTile(
                 key: const Key('privacy_notice_tile'),
                 icon: Icons.lock_outline_rounded,
-                color: AppTheme.deepBurgundy,
+                color: AppTheme.primaryDarkBlue,
                 title: 'Privacy & Data Ownership Policy',
                 subtitle: '© 2026 Pristine · Review security architecture',
                 onTap: () => _showPrivacyDialog(context),
@@ -318,7 +318,7 @@ class SettingsScreen extends StatelessWidget {
               items: const [
                 _InfoItem(
                   icon: Icons.solar_power_rounded,
-                  color: AppTheme.deepBurgundy,
+                  color: AppTheme.primaryDarkBlue,
                   label: 'Product',
                   value: 'Pristine',
                 ),
@@ -551,7 +551,7 @@ class _SwitchTile extends StatelessWidget {
             activeThumbColor: Colors.white,
             trackColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
-                return AppTheme.deepBurgundy;
+                return AppTheme.primaryDarkBlue;
               }
               return AppTheme.divider;
             }),

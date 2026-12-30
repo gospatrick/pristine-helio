@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
+import '../providers/esp32_provider.dart';
 
 /// StatusChip — colored badge for device/battery status display.
 enum StatusType { online, offline, warning, charging, full, discharging, standby }
@@ -27,8 +28,13 @@ class StatusChip extends StatelessWidget {
         s == 'error' ||
         s == 'fault' ||
         s == 'critical' ||
-        s == 'connection failed') {
+        s == 'connection failed' ||
+        s == 'registration error') {
       type = StatusType.offline;
+    } else if (s == 'partial') {
+      type = StatusType.warning;
+    } else if (s == 'waiting for data') {
+      type = StatusType.standby;
     } else if (s == 'charging') {
       type = StatusType.charging;
     } else if (s == 'full') {
@@ -119,18 +125,22 @@ class StatusChip extends StatelessWidget {
 /// errors, unverified-freshness initial snapshots, and verified `LIVE DATA`.
 class TelemetryStatusBanners extends StatelessWidget {
   final String? ownershipBlockedNotice;
+  final String? quotaExceededNotice;
   final String? connectionError;
   final bool isConnected;
   final bool isFreshnessUnverified;
   final bool hasVerifiedLiveUpdates;
+  final DeviceHealthStatus? deviceHealthStatus;
 
   const TelemetryStatusBanners({
     super.key,
     this.ownershipBlockedNotice,
+    this.quotaExceededNotice,
     this.connectionError,
     required this.isConnected,
     required this.isFreshnessUnverified,
     required this.hasVerifiedLiveUpdates,
+    this.deviceHealthStatus,
   });
 
   Widget _banner({
@@ -171,17 +181,32 @@ class TelemetryStatusBanners extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ownershipNotice = ownershipBlockedNotice?.trim();
+    final quotaNotice = quotaExceededNotice?.trim();
     final err = (!isConnected && connectionError != null)
         ? connectionError!.trim()
         : null;
 
     final hasOwnership = ownershipNotice != null && ownershipNotice.isNotEmpty;
-    final hasError = err != null && err.isNotEmpty;
+    final hasQuota = quotaNotice != null && quotaNotice.isNotEmpty;
+    final hasError =
+        err != null && err.isNotEmpty && (!hasQuota || err != quotaNotice);
+    final showWaitingBanner =
+        deviceHealthStatus == DeviceHealthStatus.waitingForData &&
+            !hasOwnership &&
+            !hasQuota &&
+            !hasError;
+    final showPartialBanner =
+        deviceHealthStatus == DeviceHealthStatus.partial &&
+            !hasOwnership &&
+            !hasError;
 
     if (!hasOwnership &&
+        !hasQuota &&
         !hasError &&
         !isFreshnessUnverified &&
-        !hasVerifiedLiveUpdates) {
+        !hasVerifiedLiveUpdates &&
+        !showWaitingBanner &&
+        !showPartialBanner) {
       return const SizedBox.shrink();
     }
 
@@ -195,12 +220,35 @@ class TelemetryStatusBanners extends StatelessWidget {
             icon: Icons.lock_outline_rounded,
             message: ownershipNotice,
           ),
+        if (hasQuota)
+          _banner(
+            key: const Key('firebase_quota_banner'),
+            color: AppTheme.accentAmber,
+            icon: Icons.data_usage_rounded,
+            message: quotaNotice,
+          ),
         if (hasError)
           _banner(
             key: const Key('firebase_error_banner'),
             color: AppTheme.accentRed,
             icon: Icons.error_outline_rounded,
             message: err,
+          ),
+        if (showWaitingBanner)
+          _banner(
+            key: const Key('waiting_for_data_banner'),
+            color: AppTheme.primaryDarkBlue,
+            icon: Icons.hourglass_top_rounded,
+            message:
+                'WAITING FOR DATA — Ownership verified. Listening for live ESP32 telemetry…',
+          ),
+        if (showPartialBanner)
+          _banner(
+            key: const Key('partial_telemetry_banner'),
+            color: AppTheme.accentAmber,
+            icon: Icons.info_outline_rounded,
+            message:
+                'PARTIAL — Only a subset of ESP32 sensor channels is currently reporting.',
           ),
         if (isFreshnessUnverified)
           _banner(

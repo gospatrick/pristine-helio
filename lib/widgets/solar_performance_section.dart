@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/solar_standards.dart';
 import '../core/theme.dart';
 import '../models/sensor_reading.dart';
 import 'data_source_widgets.dart';
@@ -114,7 +115,7 @@ class SolarPerformanceSection extends StatelessWidget {
       key: const Key('solar_efficiency_card'),
       decoration: AppTheme.cardDecoration(
         borderColor: isConnected && hasElectricalSensor
-            ? AppTheme.deepBurgundy.withValues(alpha: 0.3)
+            ? AppTheme.primaryDarkBlue.withValues(alpha: 0.3)
             : AppTheme.divider,
       ),
       padding: const EdgeInsets.all(16),
@@ -133,16 +134,16 @@ class SolarPerformanceSection extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppTheme.deepBurgundy.withValues(alpha: 0.1),
+                      color: AppTheme.primaryDarkBlue.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: AppTheme.deepBurgundy.withValues(alpha: 0.2),
+                        color: AppTheme.primaryDarkBlue.withValues(alpha: 0.2),
                       ),
                     ),
                     child: const Icon(
                       Icons.solar_power_rounded,
                       size: 18,
-                      color: AppTheme.deepBurgundy,
+                      color: AppTheme.primaryDarkBlue,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -213,10 +214,10 @@ class SolarPerformanceSection extends StatelessWidget {
                               ? ''
                               : ' V',
                           caption: voltage == null
-                              ? 'Missing sensor'
+                              ? SolarVoltageStandard.label
                               : (unverifiedElectrical
                                   ? 'Unit verification pending'
-                                  : 'Panel DC'),
+                                  : '${SolarVoltageStandard.label} · ${SolarVoltageStandard.statusText(SolarVoltageStandard.compare(voltage))}'),
                           available: voltage != null,
                         ),
                       ),
@@ -266,7 +267,7 @@ class SolarPerformanceSection extends StatelessWidget {
                                   ? rawPower == null
                                   : powerW == null)
                               ? AppTheme.disabled
-                              : AppTheme.deepBurgundy,
+                              : AppTheme.primaryDarkBlue,
                           label: unverifiedElectrical ? 'POWER' : 'POWER (P=V×I)',
                           value: unverifiedElectrical
                               ? (rawPower == null
@@ -332,7 +333,7 @@ class SolarPerformanceSection extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             color: performancePct == null
                                 ? AppTheme.textSecond
-                                : AppTheme.deepBurgundy,
+                                : AppTheme.primaryDarkBlue,
                           ),
                         ),
                       ),
@@ -346,7 +347,7 @@ class SolarPerformanceSection extends StatelessWidget {
                       minHeight: 7,
                       backgroundColor: AppTheme.bgDeep,
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        powerW == null ? AppTheme.divider : AppTheme.deepBurgundy,
+                        powerW == null ? AppTheme.divider : AppTheme.primaryDarkBlue,
                       ),
                     ),
                   ),

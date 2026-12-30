@@ -70,7 +70,7 @@ class LiveReadingsGrid extends StatelessWidget {
           value: formattedPower,
           unit: powerUnit,
           icon: Icons.solar_power_rounded,
-          color: !hasPower ? AppTheme.disabled : AppTheme.deepBurgundy,
+          color: !hasPower ? AppTheme.disabled : AppTheme.primaryDarkBlue,
           subtitle: !hasPower
               ? missingReason
               : (data!.isPowerDerivedFromVi

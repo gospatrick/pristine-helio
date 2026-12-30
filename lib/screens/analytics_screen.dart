@@ -201,7 +201,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                         ),
                       ),
                       selected: _selectedRange == range,
-                      selectedColor: AppTheme.deepBurgundy,
+                      selectedColor: AppTheme.primaryDarkBlue,
                       backgroundColor: AppTheme.bgCard,
                       onSelected: (_) => setState(() => _selectedRange = range),
                     ),
@@ -222,7 +222,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 label: 'Energy Generated',
                 color: energySummary == null
                     ? AppTheme.textSecond
-                    : AppTheme.deepBurgundy,
+                    : AppTheme.primaryDarkBlue,
               ),
               const SizedBox(width: 10),
               _SummaryTile(
@@ -253,7 +253,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             child: TabBar(
               controller: _tabCtrl,
               indicator: BoxDecoration(
-                color: AppTheme.deepBurgundy,
+                color: AppTheme.primaryDarkBlue,
                 borderRadius: BorderRadius.circular(10),
               ),
               indicatorSize: TabBarIndicatorSize.tab,
@@ -357,7 +357,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           TelemetryTrendChart(
             title: 'Power History (P = V × I)',
             unit: 'W',
-            lineColor: AppTheme.deepBurgundy,
+            lineColor: AppTheme.primaryDarkBlue,
             readings: filteredHistory,
             showSubDayDates: showDates,
             valueExtractor: (r) => r.effectivePowerWatts,
@@ -433,7 +433,7 @@ class _HourlyGenerationChart extends StatelessWidget {
                     barRods: [
                       BarChartRodData(
                         toY: avg,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.primaryDarkBlue,
                         width: 7,
                         borderRadius: BorderRadius.circular(3),
                       ),
@@ -544,7 +544,7 @@ class _PeriodGenerationChart extends StatelessWidget {
                     barRods: [
                       BarChartRodData(
                         toY: averages[i] ?? 0,
-                        color: AppTheme.deepBurgundy,
+                        color: AppTheme.primaryDarkBlue,
                         width: days.length > 10 ? 6 : 16,
                         borderRadius: BorderRadius.circular(4),
                       ),

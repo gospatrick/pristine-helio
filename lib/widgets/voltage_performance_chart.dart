@@ -1,5 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../core/chart_axis_helper.dart';
+import '../core/solar_standards.dart';
 import '../core/theme.dart';
 import '../models/sensor_reading.dart';
 import 'data_source_widgets.dart';
@@ -174,6 +176,15 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    SolarVoltageStandard.label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.secondaryBlue,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   DataSourceTag(isSimulated: widget.isSimulated),
                 ],
@@ -200,7 +211,7 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? AppTheme.deepBurgundy
+                              ? AppTheme.primaryDarkBlue
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(7),
                         ),
@@ -337,23 +348,50 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
     final maxX = spanX <= 0 ? rawMaxX + 1800000 : rawMaxX;
 
     final values = spots.map((s) => s.y).toList();
-    final minVal = values.reduce((a, b) => a < b ? a : b);
-    final maxVal = values.reduce((a, b) => a > b ? a : b);
-    final paddingY = ((maxVal - minVal) * 0.2).clamp(1.0, 10.0);
-    final minY = (minVal - paddingY).clamp(0.0, double.infinity).toDouble();
-    final maxY = maxVal + paddingY;
-    final yInterval = ((maxY - minY) / 4).clamp(0.5, 100.0).toDouble();
+    final axis = NiceAxisRange.compute(
+      values,
+      clampZero: true,
+      targetTicks: 4,
+      fallbackMax: 20,
+      minSpan: 4,
+    );
+    final showNominalLine =
+        SolarVoltageStandard.nominalVoltageV >= axis.minY &&
+            SolarVoltageStandard.nominalVoltageV <= axis.maxY;
 
     return LineChart(
       LineChartData(
         minX: minX,
         maxX: maxX,
-        minY: minY,
-        maxY: maxY,
+        minY: axis.minY,
+        maxY: axis.maxY,
+        extraLinesData: showNominalLine
+            ? ExtraLinesData(
+                horizontalLines: [
+                  HorizontalLine(
+                    y: SolarVoltageStandard.nominalVoltageV,
+                    color: AppTheme.secondaryBlue.withValues(alpha: 0.55),
+                    strokeWidth: 1.4,
+                    dashArray: [6, 4],
+                    label: HorizontalLineLabel(
+                      show: true,
+                      alignment: Alignment.topRight,
+                      padding: const EdgeInsets.only(right: 4, bottom: 2),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.secondaryBlue,
+                      ),
+                      labelResolver: (_) => '12 V ref',
+                    ),
+                  ),
+                ],
+              )
+            : null,
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
-          horizontalInterval: yInterval,
+          horizontalInterval: axis.interval,
           getDrawingHorizontalLine: (_) => const FlLine(
             color: AppTheme.divider,
             strokeWidth: 1,
@@ -376,19 +414,25 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 44,
-              interval: yInterval,
-              getTitlesWidget: (value, meta) => Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Text(
-                  '${value.toStringAsFixed(value >= 10 ? 0 : 1)} V',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecond,
-                    fontWeight: FontWeight.w600,
+              reservedSize: 48,
+              interval: axis.interval,
+              getTitlesWidget: (value, meta) {
+                if (NiceAxisRange.shouldSkipEdge(value, meta)) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    NiceAxisRange.formatLabel(value, suffix: ' V'),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppTheme.textSecond,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
           bottomTitles: AxisTitles(
@@ -451,22 +495,29 @@ class _VoltagePerformanceChartState extends State<VoltagePerformanceChart> {
             spots: spots,
             isCurved: points.length > 2,
             curveSmoothness: 0.22,
-            color: AppTheme.deepBurgundy,
+            color: AppTheme.primaryDarkBlue,
             barWidth: 2.5,
             isStrokeCapRound: true,
             dotData: FlDotData(
               show: points.length <= 24,
               getDotPainter: (spot, percent, barData, index) =>
                   FlDotCirclePainter(
-                radius: 3.5,
-                color: AppTheme.deepBurgundy,
-                strokeWidth: 1.5,
-                strokeColor: Colors.white,
+                radius: 3.8,
+                color: AppTheme.sunriseYellow,
+                strokeWidth: 1.6,
+                strokeColor: AppTheme.primaryDarkBlue,
               ),
             ),
             belowBarData: BarAreaData(
               show: true,
-              color: AppTheme.warmBeige.withValues(alpha: 0.35),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppTheme.daylightBlue.withValues(alpha: 0.42),
+                  AppTheme.veryLightSky.withValues(alpha: 0.05),
+                ],
+              ),
             ),
           ),
         ],
@@ -513,7 +564,7 @@ class _StatChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
-              color: highlight ? AppTheme.deepBurgundy : AppTheme.textPrimary,
+              color: highlight ? AppTheme.primaryDarkBlue : AppTheme.textPrimary,
             ),
           ),
         ],

@@ -21,7 +21,9 @@ class EmailVerificationScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
-      body: SafeArea(
+      body: DecoratedBox(
+        decoration: AppTheme.skyBackdropDecoration,
+        child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -145,6 +147,7 @@ class EmailVerificationScreen extends StatelessWidget {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

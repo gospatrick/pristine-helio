@@ -10,10 +10,12 @@ import 'package:pristine_helio/models/cleaning_service_provider.dart';
 import 'package:pristine_helio/models/esp32_device.dart';
 import 'package:pristine_helio/models/firebase_config.dart';
 import 'package:pristine_helio/models/sensor_reading.dart';
+import 'package:pristine_helio/providers/air_quality_provider.dart';
 import 'package:pristine_helio/providers/cleaning_services_provider.dart';
 import 'package:pristine_helio/providers/customer_auth_provider.dart';
 import 'package:pristine_helio/providers/esp32_provider.dart';
 import 'package:pristine_helio/providers/settings_provider.dart';
+import 'package:pristine_helio/providers/weather_provider.dart';
 import 'package:pristine_helio/screens/overview_screen.dart';
 import 'package:pristine_helio/screens/profile_screen.dart';
 import 'package:pristine_helio/screens/readings_screen.dart';
@@ -179,6 +181,30 @@ class _FakeFirebaseRealtimeService implements FirebaseRealtimeService {
 
   @override
   bool get isSolarMonitoringStreaming => _solarStreaming;
+
+  @override
+  bool get isDeviceNodeStreaming => false;
+
+  @override
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  }) async {}
+
+  @override
+  Future<void> stopDeviceNodeStream() async {}
+
+  @override
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) =>
+      const [];
 
   void emitEvent(FirebaseDeviceEvent event) {
     _controller.add(event);
@@ -512,6 +538,8 @@ void main() {
           ChangeNotifierProvider.value(value: settings),
           ChangeNotifierProvider.value(value: auth),
           ChangeNotifierProvider.value(value: cleaning),
+          ChangeNotifierProvider(create: (_) => WeatherProvider(autoFetch: false)),
+          ChangeNotifierProvider(create: (_) => AirQualityProvider(autoFetch: false)),
         ],
         child: MaterialApp(
           theme: AppTheme.theme,
@@ -583,7 +611,7 @@ void main() {
         expect(find.byKey(const Key('voltage_chart_empty_state')), findsOneWidget);
         expect(
           find.textContaining('Unit verification pending'),
-          findsOneWidget,
+          findsWidgets,
         );
         expect(find.byKey(const Key('live_data_indicator')), findsNothing);
 

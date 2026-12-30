@@ -252,7 +252,7 @@ class ProfileScreen extends StatelessWidget {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: AppTheme.deepBurgundy,
+                            color: AppTheme.primaryDarkBlue,
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Center(
@@ -288,7 +288,7 @@ class ProfileScreen extends StatelessWidget {
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
-                                      color: AppTheme.deepBurgundy,
+                                      color: AppTheme.primaryDarkBlue,
                                     ),
                                   ),
                                 ),
@@ -341,7 +341,7 @@ class ProfileScreen extends StatelessWidget {
                           icon: const Icon(Icons.edit_outlined, size: 16),
                           label: const Text('Edit Site Info'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.deepBurgundy,
+                            foregroundColor: AppTheme.primaryDarkBlue,
                             side: const BorderSide(color: AppTheme.divider),
                           ),
                         ),
@@ -372,7 +372,7 @@ class ProfileScreen extends StatelessWidget {
                             icon: const Icon(Icons.logout_rounded, size: 16),
                             label: const Text('Sign Out'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppTheme.deepBurgundy,
+                              backgroundColor: AppTheme.primaryDarkBlue,
                             ),
                           )
                         else
@@ -382,7 +382,7 @@ class ProfileScreen extends StatelessWidget {
                             icon: const Icon(Icons.login_rounded, size: 16),
                             label: const Text('Sign In'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppTheme.deepBurgundy,
+                              backgroundColor: AppTheme.primaryDarkBlue,
                             ),
                           ),
                       ],
@@ -478,13 +478,13 @@ class ProfileScreen extends StatelessWidget {
                                       padding: const EdgeInsets.all(8),
                                       decoration: BoxDecoration(
                                         color: isSelected
-                                            ? AppTheme.deepBurgundy
+                                            ? AppTheme.primaryDarkBlue
                                                 .withValues(alpha: 0.1)
                                             : AppTheme.bgDeep,
                                         borderRadius: BorderRadius.circular(10),
                                         border: Border.all(
                                           color: isSelected
-                                              ? AppTheme.deepBurgundy
+                                              ? AppTheme.primaryDarkBlue
                                                   .withValues(alpha: 0.35)
                                               : AppTheme.divider,
                                         ),
@@ -493,7 +493,7 @@ class ProfileScreen extends StatelessWidget {
                                         Icons.router_rounded,
                                         size: 18,
                                         color: isSelected
-                                            ? AppTheme.deepBurgundy
+                                            ? AppTheme.primaryDarkBlue
                                             : AppTheme.textSecond,
                                       ),
                                     ),
@@ -578,7 +578,7 @@ class ProfileScreen extends StatelessWidget {
                           icon: const Icon(Icons.tune_rounded, size: 16),
                           label: const Text('Manage Devices'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: AppTheme.deepBurgundy,
+                            foregroundColor: AppTheme.primaryDarkBlue,
                             side: const BorderSide(color: AppTheme.divider),
                           ),
                         ),

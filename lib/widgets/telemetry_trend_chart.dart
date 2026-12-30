@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../core/chart_axis_helper.dart';
 import '../core/theme.dart';
 import '../models/sensor_reading.dart';
 import 'chart_card.dart';
@@ -110,10 +111,11 @@ class TelemetryTrendChart extends StatelessWidget {
       if (s.value > maxY) maxY = s.value;
     }
 
-    final yPad = math.max((maxY - minY) * 0.25, 2.0);
-    final chartMinY = (minY - yPad).floorToDouble();
-    final chartMaxY = (maxY + yPad).ceilToDouble();
-    final yInterval = math.max(((chartMaxY - chartMinY) / 4.0).ceilToDouble(), 1.0);
+    final axis = NiceAxisRange.compute(
+      spots.map((s) => s.y),
+      clampZero: minY >= 0,
+      targetTicks: 4,
+    );
     final maxX = useIndexAxis ? math.max(1.0, (series.length - 1).toDouble()) : (spanMs / 1000.0);
     final xInterval = math.max(maxX / 4.0, 1.0);
 
@@ -124,8 +126,8 @@ class TelemetryTrendChart extends StatelessWidget {
         LineChartData(
           minX: 0,
           maxX: maxX,
-          minY: chartMinY,
-          maxY: chartMaxY,
+          minY: axis.minY,
+          maxY: axis.maxY,
           lineBarsData: [
             LineChartBarData(
               spots: spots,
@@ -151,15 +153,25 @@ class TelemetryTrendChart extends StatelessWidget {
             leftTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 38,
-                interval: yInterval,
-                getTitlesWidget: (val, meta) => Text(
-                  val.round().toString(),
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textSecond,
-                  ),
-                ),
+                reservedSize: 44,
+                interval: axis.interval,
+                getTitlesWidget: (val, meta) {
+                  if (NiceAxisRange.shouldSkipEdge(val, meta)) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      NiceAxisRange.formatLabel(val),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppTheme.textSecond,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             bottomTitles: AxisTitles(

@@ -26,10 +26,10 @@ class SectionHeader extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: AppTheme.warmBeige.withValues(alpha: 0.55),
+                color: AppTheme.lightSkyBlue.withValues(alpha: 0.7),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, size: 16, color: AppTheme.deepBurgundy),
+              child: Icon(icon, size: 16, color: AppTheme.primaryDarkBlue),
             ),
             const SizedBox(width: 10),
           ],
@@ -42,7 +42,7 @@ class SectionHeader extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: AppTheme.deepBurgundy,
+                    color: AppTheme.primaryDarkBlue,
                     letterSpacing: 1.1,
                   ),
                 ),

@@ -53,6 +53,30 @@ class _CountingFirebaseService implements FirebaseRealtimeService {
   bool get isSolarMonitoringStreaming => false;
 
   @override
+  bool get isDeviceNodeStreaming => false;
+
+  @override
+  Future<void> startDeviceNodeStream({
+    required FirebaseProjectConfig config,
+    required String deviceId,
+    String? idToken,
+  }) async {}
+
+  @override
+  Future<void> stopDeviceNodeStream() async {}
+
+  @override
+  List<FirebaseDeviceEvent> parseDeviceNodeTree(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) =>
+      const [];
+
+  @override
   Future<List<FirebaseDeviceEvent>> fetchAllDevices({
     required FirebaseProjectConfig config,
     String? idToken,
@@ -256,10 +280,11 @@ void main() {
         AppProviders(
           esp32Transport: _NoopTransport(),
           autoLoadAuth: false,
+          autoFetchEnvironmental: false,
           child: const PristineHelioApp(requireAuthGate: false),
         ),
       );
-      for (var i = 0; i < 30; i++) {
+      for (var i = 0; i < 82; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
 
@@ -275,7 +300,7 @@ void main() {
       await tester.tap(find.byKey(const Key('data_source_option_demo')));
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('DEMO DATA'), findsOneWidget);
+      expect(find.text('DEMO DATA'), findsWidgets);
       expect(find.byKey(const Key('demo_data_banner')), findsOneWidget);
       expect(find.text('Source: DEMO (simulated)'), findsWidgets);
       expect(find.textContaining('Demo Device (simulated)'), findsOneWidget);

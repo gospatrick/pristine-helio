@@ -120,16 +120,7 @@ class _FirebaseAuthScreenState extends State<FirebaseAuthScreen> {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgDeep,
-        elevation: 0,
-        title: const Text(
-          'Firebase Cloud & Authentication',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
-          ),
-        ),
+        title: const Text('Firebase Cloud & Authentication'),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -180,9 +171,11 @@ class _FirebaseAuthScreenState extends State<FirebaseAuthScreen> {
                             ),
                           ),
                           StatusChip(
-                            label: esp32.isFirebaseConfigured
-                                ? 'Configured'
-                                : 'Setup Required',
+                            label: esp32.firebaseConfig.isSparkFreeTierMode
+                                ? 'Spark Free Tier'
+                                : (esp32.isFirebaseConfigured
+                                    ? 'Configured'
+                                    : 'Setup Required'),
                             type: esp32.isFirebaseConfigured
                                 ? StatusType.online
                                 : StatusType.warning,
@@ -241,9 +234,9 @@ class _FirebaseAuthScreenState extends State<FirebaseAuthScreen> {
                         controller: _functionsUrlCtrl,
                         decoration: const InputDecoration(
                           labelText:
-                              'Cloud Run FastAPI / Functions Base URL (HTTPS)',
+                              'Optional External Backend URL (Leave blank for Firebase Spark)',
                           hintText:
-                              'https://pristine-helio-backend-xxxxx-uc.a.run.app',
+                              'Leave blank on Firebase Spark no-cost plan',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -543,7 +536,7 @@ class _FirebaseAuthScreenState extends State<FirebaseAuthScreen> {
                             const Icon(
                               Icons.developer_board_rounded,
                               size: 16,
-                              color: AppTheme.deepBurgundy,
+                              color: AppTheme.primaryDarkBlue,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -559,10 +552,10 @@ class _FirebaseAuthScreenState extends State<FirebaseAuthScreen> {
                                     ),
                                   ),
                                   Text(
-                                    'Telemetry: ${devices[i].firebaseTelemetryPath}\n'
-                                    'Status & Last-Seen: ${devices[i].firebaseStatusPath}\n'
-                                    'History: ${devices[i].firebaseHistoryPath}\n'
-                                    'HTTPS Ingest: /api/v1/ingest/telemetry (10s -> Pub/Sub -> BigQuery)',
+                                    'Metadata: ${devices[i].firebaseMetadataPath}\n'
+                                    'Latest: ${devices[i].firebaseLatestPath}\n'
+                                    'Sensor Data: ${devices[i].firebaseSensorDataPath}\n'
+                                    'Ownership: ${devices[i].firebaseUserDevicesPath}',
                                     style: const TextStyle(
                                       fontSize: 11,
                                       color: AppTheme.textSecond,
@@ -653,12 +646,12 @@ class _ConnectionModeSelector extends StatelessWidget {
                               ? Icons.radio_button_checked_rounded
                               : Icons.radio_button_off_rounded,
                           color: isSel
-                              ? AppTheme.deepBurgundy
+                              ? AppTheme.primaryDarkBlue
                               : AppTheme.textSecond,
                           size: 20,
                         ),
                         const SizedBox(width: 10),
-                        Icon(icon, color: AppTheme.deepBurgundy, size: 20),
+                        Icon(icon, color: AppTheme.primaryDarkBlue, size: 20),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(

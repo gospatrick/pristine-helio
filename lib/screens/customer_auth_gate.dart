@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme.dart';
+import '../models/firebase_config.dart';
 import '../providers/customer_auth_provider.dart';
 import '../providers/esp32_provider.dart';
 import '../providers/settings_provider.dart';
@@ -55,6 +56,19 @@ class _CustomerAuthGateState extends State<CustomerAuthGate> {
         if (acc != null) {
           settings.applyAuthenticatedCustomer(acc);
         }
+        // Ensure authenticated Firebase customer sessions activate real-time
+        // Firebase streaming rather than remaining in Local HTTP fallback.
+        if (esp32.firebaseConfig.isAuthConfigured &&
+            esp32.firebaseConfig.mode !=
+                TelemetryConnectionMode.firebaseRealtimeDb) {
+          await esp32.updateFirebaseConfig(
+            esp32.firebaseConfig.copyWith(
+              mode: TelemetryConnectionMode.firebaseRealtimeDb,
+            ),
+            autoStartStream: false,
+          );
+          auth.updateConfig(esp32.firebaseConfig);
+        }
         await esp32.bindAuthenticatedCustomer(
           session: session,
           ownedDevices: auth.ownedDevices,
@@ -89,7 +103,7 @@ class _CustomerAuthGateState extends State<CustomerAuthGate> {
               children: [
                 PristineBrandMark(size: 56),
                 SizedBox(height: 16),
-                CircularProgressIndicator(color: AppTheme.deepBurgundy),
+                CircularProgressIndicator(color: AppTheme.primaryDarkBlue),
               ],
             ),
           ),

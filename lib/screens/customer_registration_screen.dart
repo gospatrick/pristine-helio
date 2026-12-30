@@ -81,18 +81,11 @@ class _CustomerRegistrationScreenState
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
       appBar: AppBar(
-        backgroundColor: AppTheme.bgDeep,
-        elevation: 0,
-        title: const Text(
-          'Customer Registration',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.textPrimary,
-          ),
-        ),
+        title: const Text('Customer Registration'),
       ),
-      body: Center(
+      body: DecoratedBox(
+        decoration: AppTheme.skyBackdropDecoration,
+        child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: ConstrainedBox(
@@ -242,6 +235,7 @@ class _CustomerRegistrationScreenState
               ),
             ),
           ),
+        ),
         ),
       ),
     );

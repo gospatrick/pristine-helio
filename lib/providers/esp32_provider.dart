@@ -34,6 +34,31 @@ enum TelemetryFreshness {
   error,
 }
 
+/// Genuine 5-state hardware device status requested for `/devices/SOLAR_001`.
+/// Never marks a device [online] merely because Firebase authentication succeeded.
+enum DeviceHealthStatus {
+  online,
+  partial,
+  waitingForData,
+  offline,
+  registrationError;
+
+  String get label {
+    switch (this) {
+      case DeviceHealthStatus.online:
+        return 'ONLINE';
+      case DeviceHealthStatus.partial:
+        return 'PARTIAL';
+      case DeviceHealthStatus.waitingForData:
+        return 'WAITING FOR DATA';
+      case DeviceHealthStatus.offline:
+        return 'OFFLINE';
+      case DeviceHealthStatus.registrationError:
+        return 'REGISTRATION ERROR';
+    }
+  }
+}
+
 /// Isolated runtime state and history store for a single registered [Esp32Device]
 /// (`SOLAR_001`, `SOLAR_002`, `SOLAR_003`, …).
 class Esp32DeviceSession {
@@ -45,6 +70,8 @@ class Esp32DeviceSession {
   bool isStale = false;
   bool isRefreshing = false;
   bool isTestingConnection = false;
+  bool isWaitingForData = false;
+  bool hasRegistrationError = false;
   SensorReading? liveReading;
   String? systemStatus;
   DateTime? lastUpdated;
@@ -82,6 +109,27 @@ class Esp32DeviceSession {
       (status == Esp32ConnectionStatus.error ||
           status == Esp32ConnectionStatus.reconnecting ||
           lastError != null);
+
+  /// Genuine 5-state hardware status:
+  /// - [DeviceHealthStatus.registrationError]: ownership validation failed
+  /// - [DeviceHealthStatus.online]: fresh, complete core telemetry received
+  /// - [DeviceHealthStatus.partial]: fresh telemetry received with missing core channels
+  /// - [DeviceHealthStatus.waitingForData]: ownership valid & stream active, no telemetry yet
+  /// - [DeviceHealthStatus.offline]: no fresh telemetry within configured timeout
+  DeviceHealthStatus get healthStatus {
+    if (hasRegistrationError) return DeviceHealthStatus.registrationError;
+    if (isConnected && !isStale && liveReading != null) {
+      return liveReading!.isPartialTelemetry
+          ? DeviceHealthStatus.partial
+          : DeviceHealthStatus.online;
+    }
+    if (isWaitingForData && !isConnected) {
+      return DeviceHealthStatus.waitingForData;
+    }
+    return DeviceHealthStatus.offline;
+  }
+
+  String get healthStatusLabel => healthStatus.label;
 
   /// Latest reading received during the current active connection, or the
   /// last persisted reading recorded for this device ID.
@@ -202,6 +250,10 @@ class Esp32Provider extends ChangeNotifier {
   bool _isAuthenticating = false;
   String? _firebaseAuthError;
   String? _ownershipBlockedNotice;
+  bool _firebaseQuotaExceeded = false;
+  String? _quotaExceededNotice;
+  final Map<String, DateTime> _lastHistoryFetchAt = <String, DateTime>{};
+  static const Duration _historyFetchCooldown = Duration(minutes: 5);
   StreamSubscription<FirebaseDeviceEvent>? _firebaseStreamSub;
   Timer? _stalenessWatchdogTimer;
   Esp32DeviceSession? _transientEmptySession;
@@ -281,11 +333,25 @@ class Esp32Provider extends ChangeNotifier {
   bool get isAuthenticating => _isAuthenticating;
   String? get firebaseAuthError => _firebaseAuthError;
   String? get ownershipBlockedNotice => _ownershipBlockedNotice;
+  bool get isFirebaseQuotaExceeded => _firebaseQuotaExceeded;
+  String? get quotaExceededNotice => _quotaExceededNotice;
   bool get isFirebaseStreaming =>
+      _firebaseService.isDeviceNodeStreaming ||
       _firebaseService.isStreaming ||
       _firebaseService.isSolarMonitoringStreaming;
+  bool get isDeviceNodeStreaming => _firebaseService.isDeviceNodeStreaming;
   bool get isSolarMonitoringStreaming =>
       _firebaseService.isSolarMonitoringStreaming;
+
+  /// Genuine 5-state health status for the currently selected device, surfacing
+  /// [DeviceHealthStatus.registrationError] whenever ownership validation blocks
+  /// access to the configured device.
+  DeviceHealthStatus get selectedHealthStatus {
+    if (_ownershipBlockedNotice != null && _ownershipBlockedNotice!.isNotEmpty) {
+      return DeviceHealthStatus.registrationError;
+    }
+    return selectedSession.healthStatus;
+  }
 
   // ── Multi-Device Accessors (`SOLAR_001`, `SOLAR_002`, `SOLAR_003`, …) ─────
 
@@ -730,6 +796,12 @@ class Esp32Provider extends ChangeNotifier {
       );
       if (_disposed) return false;
       _authSession = session;
+      if (_firebaseConfig.hasDatabaseUrl &&
+          _firebaseConfig.mode != TelemetryConnectionMode.firebaseRealtimeDb) {
+        _firebaseConfig = _firebaseConfig.copyWith(
+          mode: TelemetryConnectionMode.firebaseRealtimeDb,
+        );
+      }
       await _persistFirebaseConfig();
       if (_firebaseConfig.mode == TelemetryConnectionMode.firebaseRealtimeDb) {
         await startFirebaseLiveStream();
@@ -764,6 +836,12 @@ class Esp32Provider extends ChangeNotifier {
       );
       if (_disposed) return false;
       _authSession = session;
+      if (_firebaseConfig.hasDatabaseUrl &&
+          _firebaseConfig.mode != TelemetryConnectionMode.firebaseRealtimeDb) {
+        _firebaseConfig = _firebaseConfig.copyWith(
+          mode: TelemetryConnectionMode.firebaseRealtimeDb,
+        );
+      }
       await _persistFirebaseConfig();
       if (_firebaseConfig.mode == TelemetryConnectionMode.firebaseRealtimeDb) {
         await startFirebaseLiveStream();
@@ -826,7 +904,9 @@ class Esp32Provider extends ChangeNotifier {
       _sessions[dev.id] = Esp32DeviceSession(
         device: hydrated,
         historyStore: store,
-      );
+      )..isWaitingForData =
+          _firebaseConfig.mode == TelemetryConnectionMode.firebaseRealtimeDb &&
+              _firebaseConfig.hasDatabaseUrl;
       _deviceOrder.add(dev.id);
     }
 
@@ -841,7 +921,10 @@ class Esp32Provider extends ChangeNotifier {
         _firebaseConfig.hasSolarMonitoringPath &&
         !_sessions.containsKey(solarDeviceId)) {
       _ownershipBlockedNotice =
-          'Device $solarDeviceId is not registered to the signed-in customer account. Ownership validation blocked SolarMonitoring telemetry.';
+          'Device $solarDeviceId is not registered to the signed-in customer account '
+          '(${session.uid}). Checked /user_devices/${session.uid}, '
+          '/devices/$solarDeviceId/ownerUid, and /devices/$solarDeviceId/user_devices. '
+          'Ownership validation blocked live telemetry.';
     }
     _notify();
 
@@ -853,7 +936,8 @@ class Esp32Provider extends ChangeNotifier {
   }
 
   /// Registers a device returned by the trusted backend pairing flow.
-  /// Rejects any device whose [device.ownerUid] does not match [_boundCustomerUid].
+  /// Rejects any device whose [device.ownerUid] does not match [_boundCustomerUid]
+  /// or whose normalized [device.hardwareMac] conflicts with another registered device.
   Future<void> registerPairedDevice(Esp32Device device) async {
     if (_boundCustomerUid != null && device.ownerUid != _boundCustomerUid) {
       throw const CustomerAuthException(
@@ -861,16 +945,35 @@ class Esp32Provider extends ChangeNotifier {
         'Cannot register a device that does not belong to the signed-in customer.',
       );
     }
-    final store = _createHistoryStore(device.id);
+    final normalizedMac = Esp32Device.normalizeMacAddress(device.hardwareMac);
+    if (normalizedMac != null) {
+      for (final existing in _sessions.values) {
+        if (existing.device.id == device.id) continue;
+        final existingMac =
+            Esp32Device.normalizeMacAddress(existing.device.hardwareMac);
+        if (existingMac == normalizedMac) {
+          throw CustomerAuthException(
+            'DUPLICATE_HARDWARE_MAC',
+            'MAC address $normalizedMac is already registered to device ${existing.device.id}.',
+          );
+        }
+      }
+    }
+    final sanitizedDevice = device.copyWith(
+      hardwareMac: normalizedMac,
+      factoryMac: Esp32Device.normalizeMacAddress(device.factoryMac),
+      stationMacVerified: device.stationMacVerified && normalizedMac != null,
+    );
+    final store = _createHistoryStore(sanitizedDevice.id);
     await store.load();
-    _sessions[device.id] = Esp32DeviceSession(
-      device: device,
+    _sessions[sanitizedDevice.id] = Esp32DeviceSession(
+      device: sanitizedDevice,
       historyStore: store,
     );
-    if (!_deviceOrder.contains(device.id)) {
-      _deviceOrder.add(device.id);
+    if (!_deviceOrder.contains(sanitizedDevice.id)) {
+      _deviceOrder.add(sanitizedDevice.id);
     }
-    _selectedDeviceId = device.id;
+    _selectedDeviceId = sanitizedDevice.id;
     _notify();
   }
 
@@ -955,35 +1058,139 @@ class Esp32Provider extends ChangeNotifier {
     _authSession = null;
     _firebaseAuthError = null;
     _ownershipBlockedNotice = null;
+    _firebaseQuotaExceeded = false;
+    _quotaExceededNotice = null;
+    _lastHistoryFetchAt.clear();
     _selectedDeviceId = 'UNASSIGNED';
     _notify();
   }
 
-  /// Starts live Firebase Realtime Database streams (`SolarMonitoring/` first
-  /// when configured, plus `/solar_system/live_data` / `/devices`) and handles errors safely.
+  /// Starts live Firebase Realtime Database streams:
+  /// 1. Primary actual database node: `/devices/{deviceId}` (covering
+  ///    `metadata`, `latest`, `sensorData`, `telemetry`, `status`, `user_devices`).
+  /// 2. Legacy compatibility fallbacks: `SolarMonitoring/` and
+  ///    `/solar_system/live_data` when configured.
+  ///
+  /// Strictly enforces customer ownership validation and never marks a device
+  /// `ONLINE` merely because authentication succeeded.
   Future<void> startFirebaseLiveStream() async {
     if (_dataSourceMode.isDemo) return;
     if (!_firebaseConfig.hasDatabaseUrl) return;
     final token = isAuthenticated ? _authSession!.idToken : null;
     final session = selectedSession;
 
+    final targetDeviceId =
+        _firebaseConfig.solarMonitoringDeviceId.trim().isNotEmpty
+            ? _firebaseConfig.solarMonitoringDeviceId.trim()
+            : primaryDefaultDeviceId;
+    final targetSession = _sessions[targetDeviceId];
+    final ownershipBlocked = _boundCustomerUid != null &&
+        (targetSession == null ||
+            targetSession.device.ownerUid != _boundCustomerUid);
+
+    if (ownershipBlocked) {
+      final uidLabel = _boundCustomerUid!;
+      _ownershipBlockedNotice =
+          'Device $targetDeviceId is not registered to the signed-in customer account '
+          '($uidLabel). Checked /user_devices/$uidLabel, '
+          '/devices/$targetDeviceId/ownerUid, and /devices/$targetDeviceId/user_devices. '
+          'Ownership validation blocked live telemetry.';
+      if (targetSession != null) {
+        targetSession.hasRegistrationError = true;
+        targetSession.isWaitingForData = false;
+      }
+      _notify();
+      return;
+    }
+
+    _ownershipBlockedNotice = null;
+    _firebaseQuotaExceeded = false;
+    _quotaExceededNotice = null;
+    if (targetSession != null) {
+      targetSession.hasRegistrationError = false;
+    }
+
+    // 1. Primary real-time SSE stream on `/devices/{deviceId}.json`
+    var deviceNodeStreamActive = false;
+    String? deviceNodeError;
+    try {
+      await _firebaseService.startDeviceNodeStream(
+        config: _firebaseConfig,
+        deviceId: targetDeviceId,
+        idToken: token,
+      );
+      deviceNodeStreamActive = _firebaseService.isDeviceNodeStreaming;
+      if (deviceNodeStreamActive) {
+        final target = targetSession ?? session;
+        if (!target.isConnected && target.liveReading == null) {
+          target.isWaitingForData = true;
+        }
+        // Spark bandwidth optimization: rate-limit history downloads to once
+        // every 5 minutes and cap to defaultHistoryQueryLimit (60 records).
+        final lastHist = _lastHistoryFetchAt[targetDeviceId];
+        final shouldFetchHistory = token != null &&
+            token.isNotEmpty &&
+            (lastHist == null ||
+                DateTime.now().difference(lastHist) >= _historyFetchCooldown);
+        if (shouldFetchHistory) {
+          _lastHistoryFetchAt[targetDeviceId] = DateTime.now();
+          unawaited(
+            _firebaseService
+                .fetchDeviceHistory(
+                  config: _firebaseConfig,
+                  idToken: token,
+                  deviceId: targetDeviceId,
+                  limitToLast: FirebaseProjectConfig.defaultHistoryQueryLimit,
+                )
+                .then((rows) async {
+                  if (!_disposed && rows.isNotEmpty) {
+                    await mergeDeviceCloudHistory(
+                      deviceId: targetDeviceId,
+                      readings: rows,
+                    );
+                  }
+                })
+                .catchError((Object err) {
+                  if (!_disposed &&
+                      err is FirebaseServiceException &&
+                      err.isQuotaExceeded) {
+                    _firebaseQuotaExceeded = true;
+                    _quotaExceededNotice = err.message;
+                    _notify();
+                  }
+                }),
+          );
+        }
+      }
+    } on FirebaseServiceException catch (e) {
+      deviceNodeError = e.message;
+      if (e.isQuotaExceeded) {
+        _firebaseQuotaExceeded = true;
+        _quotaExceededNotice = e.message;
+        final target = targetSession ?? session;
+        target.lastError = e.message;
+        target.freshness = TelemetryFreshness.error;
+        target.isWaitingForData = false;
+        if (!target.isConnected) {
+          target.status = Esp32ConnectionStatus.error;
+        }
+        _notify();
+        return;
+      }
+    } catch (e) {
+      deviceNodeError = 'Firebase /devices/$targetDeviceId stream error: $e';
+    }
+
+    // Spark connection optimization: when the primary `/devices/{deviceId}` SSE
+    // stream is active, skip redundant legacy `/SolarMonitoring` and
+    // `/solar_system/live_data` listeners to minimize concurrent connections
+    // and download bandwidth.
     var solarStreamActive = false;
     String? solarStreamError;
-    if (_firebaseConfig.hasSolarMonitoringPath) {
-      final solarDeviceId =
-          _firebaseConfig.solarMonitoringDeviceId.trim().isNotEmpty
-              ? _firebaseConfig.solarMonitoringDeviceId.trim()
-              : primaryDefaultDeviceId;
-      final solarSession = _sessions[solarDeviceId];
-      final ownershipBlocked = _boundCustomerUid != null &&
-          (solarSession == null ||
-              solarSession.device.ownerUid != _boundCustomerUid);
-
-      if (ownershipBlocked) {
-        _ownershipBlockedNotice =
-            'Device $solarDeviceId is not registered to the signed-in customer account. Ownership validation blocked SolarMonitoring telemetry.';
-      } else {
-        _ownershipBlockedNotice = null;
+    String? legacyStreamError;
+    if (!deviceNodeStreamActive) {
+      // 2. Legacy `SolarMonitoring/` stream compatibility
+      if (_firebaseConfig.hasSolarMonitoringPath) {
         try {
           await _firebaseService.startSolarMonitoringStream(
             config: _firebaseConfig,
@@ -992,45 +1199,65 @@ class Esp32Provider extends ChangeNotifier {
           solarStreamActive = true;
         } on FirebaseServiceException catch (e) {
           solarStreamError = e.message;
-          final target = solarSession ?? session;
+          if (e.isQuotaExceeded) {
+            _firebaseQuotaExceeded = true;
+            _quotaExceededNotice = e.message;
+          }
+          final target = targetSession ?? session;
           target.lastError = e.message;
           target.freshness = TelemetryFreshness.error;
+          target.isWaitingForData = false;
           if (!target.isConnected) {
             target.status = Esp32ConnectionStatus.error;
           }
         } catch (e) {
           solarStreamError = 'Firebase SolarMonitoring stream error: $e';
-          final target = solarSession ?? session;
+          final target = targetSession ?? session;
           target.lastError = solarStreamError;
           target.freshness = TelemetryFreshness.error;
+          target.isWaitingForData = false;
           if (!target.isConnected) {
             target.status = Esp32ConnectionStatus.error;
           }
         }
       }
+
+      // 3. Legacy `/solar_system/live_data` fallback compatibility
+      if (!_firebaseQuotaExceeded) {
+        try {
+          await _firebaseService.fetchAllDevices(
+            config: _firebaseConfig,
+            idToken: token,
+          );
+          await _firebaseService.startRealtimeStream(
+            config: _firebaseConfig,
+            idToken: token,
+          );
+        } on FirebaseServiceException catch (e) {
+          legacyStreamError = e.message;
+          if (e.isQuotaExceeded) {
+            _firebaseQuotaExceeded = true;
+            _quotaExceededNotice = e.message;
+          }
+        } catch (e) {
+          legacyStreamError = 'Firebase Realtime Database connection error: $e';
+        }
+      }
     }
 
-    String? legacyStreamError;
-    try {
-      await _firebaseService.fetchAllDevices(
-        config: _firebaseConfig,
-        idToken: token,
-      );
-      await _firebaseService.startRealtimeStream(
-        config: _firebaseConfig,
-        idToken: token,
-      );
-    } on FirebaseServiceException catch (e) {
-      legacyStreamError = e.message;
-    } catch (e) {
-      legacyStreamError = 'Firebase Realtime Database connection error: $e';
-    }
-
-    if (solarStreamActive) {
+    if (deviceNodeStreamActive || solarStreamActive) {
       session.lastError = null;
       _startStalenessWatchdog();
     } else if (solarStreamError != null) {
-      // Surface the SolarMonitoring permission/network error even if legacy /live_data failed.
+      // Surface the SolarMonitoring permission/network error when /devices stream is inactive.
+    } else if (deviceNodeError != null) {
+      final target = targetSession ?? session;
+      target.lastError = deviceNodeError;
+      target.freshness = TelemetryFreshness.error;
+      target.isWaitingForData = false;
+      if (!target.isConnected) {
+        target.status = Esp32ConnectionStatus.error;
+      }
     } else if (legacyStreamError != null) {
       session.lastError = legacyStreamError;
       if (!session.isConnected) {
@@ -1043,8 +1270,12 @@ class Esp32Provider extends ChangeNotifier {
   }
 
   Future<void> stopFirebaseLiveStream() async {
+    await _firebaseService.stopDeviceNodeStream();
     await _firebaseService.stopRealtimeStream();
     await _firebaseService.stopSolarMonitoringStream();
+    for (final s in _sessions.values) {
+      s.isWaitingForData = false;
+    }
     _stalenessWatchdogTimer?.cancel();
     _stalenessWatchdogTimer = null;
     _notify();
@@ -1110,6 +1341,29 @@ class Esp32Provider extends ChangeNotifier {
     await ingestFirebaseTree(path, data, receivedAt: receivedAt);
   }
 
+  /// Directly ingests a `/devices/{deviceId}` RTDB snapshot or partial field
+  /// update through [FirebaseRealtimeService.parseDeviceNodeTree].
+  Future<void> ingestDeviceNodeUpdate(
+    String deviceId,
+    String path,
+    dynamic data, {
+    DateTime? receivedAt,
+    bool isPatch = false,
+    bool isInitial = false,
+  }) async {
+    final events = _firebaseService.parseDeviceNodeTree(
+      deviceId,
+      path,
+      data,
+      receivedAt: receivedAt,
+      isPatch: isPatch,
+      isInitial: isInitial,
+    );
+    for (final ev in events) {
+      await _onFirebaseDeviceEvent(ev);
+    }
+  }
+
   /// Directly ingests a `SolarMonitoring/` RTDB snapshot or partial field
   /// update through [FirebaseRealtimeService.parseSolarMonitoringTree].
   Future<void> ingestSolarMonitoringUpdate(
@@ -1140,9 +1394,10 @@ class Esp32Provider extends ChangeNotifier {
     if (session != null &&
         _boundCustomerUid != null &&
         session.device.ownerUid != _boundCustomerUid) {
-      if (event.isSolarMonitoringSnapshot) {
+      if (event.isSolarMonitoringSnapshot || event.isDeviceNodeSnapshot) {
+        session.hasRegistrationError = true;
         _ownershipBlockedNotice =
-            'Device $id is not owned by the signed-in customer account. Ownership check blocked SolarMonitoring telemetry.';
+            'Device $id is not owned by the signed-in customer account. Ownership check blocked live telemetry.';
         _notify();
       }
       return;
@@ -1151,9 +1406,9 @@ class Esp32Provider extends ChangeNotifier {
       // Defense in depth: when bound to a customer UID, ignore events for
       // devices not registered and owned by this customer.
       if (_boundCustomerUid != null) {
-        if (event.isSolarMonitoringSnapshot) {
+        if (event.isSolarMonitoringSnapshot || event.isDeviceNodeSnapshot) {
           _ownershipBlockedNotice =
-              'Device $id is not registered to the signed-in customer account. Ownership validation prevented assigning SolarMonitoring telemetry.';
+              'Device $id is not registered to the signed-in customer account. Ownership validation prevented assigning live telemetry.';
           _notify();
         }
         return;
@@ -1163,13 +1418,21 @@ class Esp32Provider extends ChangeNotifier {
         name: (event.displayName != null && event.displayName!.isNotEmpty)
             ? event.displayName!
             : id,
+        deviceModel: (event.deviceModel != null && event.deviceModel!.isNotEmpty)
+            ? event.deviceModel!
+            : Esp32Device.defaultDeviceModel,
         arrayZone: (event.arrayZone != null && event.arrayZone!.isNotEmpty)
             ? event.arrayZone!
             : Esp32Device.defaultArrayZone,
         ipAddress: (event.localIp != null && event.localIp!.isNotEmpty)
             ? event.localIp!
             : defaultHost,
-        hardwareMac: event.hardwareMac,
+        hardwareMac: Esp32Device.normalizeMacAddress(event.hardwareMac),
+        factoryMac: Esp32Device.normalizeMacAddress(event.factoryMac),
+        chipModel: event.chipModel,
+        chipRevision: event.chipRevision,
+        stationMacVerified: event.stationMacVerified == true &&
+            Esp32Device.isValidMacAddress(event.hardwareMac),
         firmwareVersion: event.firmwareVersion,
         rssiDbm: event.rssiDbm,
       );
@@ -1182,7 +1445,19 @@ class Esp32Provider extends ChangeNotifier {
 
     if (event.connectionError != null && event.connectionError!.isNotEmpty) {
       session.lastError = event.connectionError;
-      if (event.isSolarMonitoringSnapshot) {
+      session.isWaitingForData = false;
+      if (event.isQuotaExceededError) {
+        _firebaseQuotaExceeded = true;
+        _quotaExceededNotice = event.connectionError;
+        // Pause active cloud streams cleanly to avoid hammering exhausted Spark quota.
+        unawaited(_firebaseService.stopDeviceNodeStream());
+        unawaited(_firebaseService.stopSolarMonitoringStream());
+        unawaited(_firebaseService.stopRealtimeStream());
+      }
+      if (event.isSolarMonitoringSnapshot || event.isDeviceNodeSnapshot) {
+        if (event.isAuthOrPermissionError) {
+          session.hasRegistrationError = true;
+        }
         session.freshness = TelemetryFreshness.error;
         session.status = Esp32ConnectionStatus.error;
         session.isStale = false;
@@ -1190,6 +1465,106 @@ class Esp32Provider extends ChangeNotifier {
         session.status = Esp32ConnectionStatus.error;
       }
       _notify();
+      return;
+    }
+
+    if (event.isDeviceNodeSnapshot) {
+      final validMac = Esp32Device.normalizeMacAddress(event.hardwareMac);
+      final validFactoryMac = Esp32Device.normalizeMacAddress(event.factoryMac);
+      session.device = session.device.copyWith(
+        name: (event.displayName != null && event.displayName!.isNotEmpty)
+            ? event.displayName
+            : null,
+        deviceModel: (event.deviceModel != null && event.deviceModel!.isNotEmpty)
+            ? event.deviceModel
+            : null,
+        arrayZone: (event.arrayZone != null && event.arrayZone!.isNotEmpty)
+            ? event.arrayZone
+            : null,
+        ipAddress: (event.localIp != null && event.localIp!.isNotEmpty)
+            ? event.localIp
+            : null,
+        hardwareMac: validMac ?? session.device.hardwareMac,
+        factoryMac: validFactoryMac ?? session.device.factoryMac,
+        chipModel: (event.chipModel != null && event.chipModel!.isNotEmpty)
+            ? event.chipModel
+            : null,
+        chipRevision: event.chipRevision ?? session.device.chipRevision,
+        stationMacVerified: event.stationMacVerified ??
+            session.device.stationMacVerified,
+        firmwareVersion: event.firmwareVersion ?? session.device.firmwareVersion,
+        rssiDbm: event.rssiDbm ?? session.device.rssiDbm,
+      );
+      session.hasRegistrationError = false;
+      session.lastError = null;
+      _ownershipBlockedNotice = null;
+
+      final reading = event.reading;
+      if (reading == null || reading.activeChannelCount == 0) {
+        // Ownership valid and listening, but no telemetry has arrived yet.
+        session.liveReading = null;
+        session.status = Esp32ConnectionStatus.disconnected;
+        session.isStale = false;
+        session.isWaitingForData = true;
+        session.freshness = TelemetryFreshness.none;
+        _notify();
+        return;
+      }
+
+      session.isWaitingForData = false;
+      if (event.hasExplicitTimestamp && event.lastSeen != null) {
+        final ageSec = event.receivedAt.difference(event.lastSeen!).inSeconds;
+        if (ageSec >= _firebaseConfig.offlineThresholdSeconds) {
+          // Stale historical reading on initial snapshot: device is OFFLINE.
+          session.liveReading = null;
+          session.status = Esp32ConnectionStatus.disconnected;
+          session.isStale = false;
+          session.freshness = TelemetryFreshness.none;
+          session.lastUpdated = event.lastSeen;
+          session.device = session.device.copyWith(
+            lastSuccessfulConnection: event.lastSeen,
+            lastReading: reading,
+          );
+          _notify();
+          await _persistDevices();
+          return;
+        }
+        session.liveReading = reading;
+        session.lastUpdated = event.lastSeen;
+        session.status = Esp32ConnectionStatus.connected;
+        session.isStale = ageSec >= _firebaseConfig.staleThresholdSeconds;
+        session.freshness = session.isStale
+            ? TelemetryFreshness.stale
+            : TelemetryFreshness.live;
+        session.reconnectAttempts = 0;
+        session.device = session.device.copyWith(
+          lastSuccessfulConnection: event.lastSeen,
+          lastReading: reading,
+        );
+        await session.historyStore.append(reading);
+      } else if (!event.freshnessVerified) {
+        // Initial snapshot without a hardware timestamp: never claim ONLINE.
+        session.liveReading = reading;
+        session.status = Esp32ConnectionStatus.disconnected;
+        session.isStale = false;
+        session.freshness = TelemetryFreshness.unverified;
+        session.lastUpdated = null;
+      } else {
+        // Genuine live SSE update arrived in real time.
+        session.liveReading = reading;
+        session.lastUpdated = event.receivedAt;
+        session.status = Esp32ConnectionStatus.connected;
+        session.isStale = false;
+        session.freshness = TelemetryFreshness.live;
+        session.reconnectAttempts = 0;
+        session.device = session.device.copyWith(
+          lastSuccessfulConnection: event.receivedAt,
+          lastReading: reading,
+        );
+        await session.historyStore.append(reading);
+      }
+      _notify();
+      await _persistDevices();
       return;
     }
 
@@ -1224,9 +1599,14 @@ class Esp32Provider extends ChangeNotifier {
       return;
     }
 
+    final validMac = Esp32Device.normalizeMacAddress(event.hardwareMac);
+    final validFactoryMac = Esp32Device.normalizeMacAddress(event.factoryMac);
     session.device = session.device.copyWith(
       name: (event.displayName != null && event.displayName!.isNotEmpty)
           ? event.displayName
+          : null,
+      deviceModel: (event.deviceModel != null && event.deviceModel!.isNotEmpty)
+          ? event.deviceModel
           : null,
       arrayZone: (event.arrayZone != null && event.arrayZone!.isNotEmpty)
           ? event.arrayZone
@@ -1234,7 +1614,14 @@ class Esp32Provider extends ChangeNotifier {
       ipAddress: (event.localIp != null && event.localIp!.isNotEmpty)
           ? event.localIp
           : null,
-      hardwareMac: event.hardwareMac ?? session.device.hardwareMac,
+      hardwareMac: validMac ?? session.device.hardwareMac,
+      factoryMac: validFactoryMac ?? session.device.factoryMac,
+      chipModel: (event.chipModel != null && event.chipModel!.isNotEmpty)
+          ? event.chipModel
+          : null,
+      chipRevision: event.chipRevision ?? session.device.chipRevision,
+      stationMacVerified:
+          event.stationMacVerified ?? session.device.stationMacVerified,
       firmwareVersion: event.firmwareVersion ?? session.device.firmwareVersion,
       rssiDbm: event.rssiDbm ?? session.device.rssiDbm,
     );
@@ -1336,6 +1723,7 @@ class Esp32Provider extends ChangeNotifier {
         s.status = Esp32ConnectionStatus.disconnected;
         s.freshness = TelemetryFreshness.none;
         s.isStale = false;
+        s.isWaitingForData = false;
         s.liveReading = null;
         changed = true;
       } else if (ageSeconds >= _firebaseConfig.staleThresholdSeconds) {

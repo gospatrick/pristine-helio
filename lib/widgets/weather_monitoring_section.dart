@@ -82,6 +82,7 @@ class WeatherMonitoringSection extends StatelessWidget {
     }
 
     final resolvedSourceLabel = sensorSourceLabel ??
+        reading?.ambientSensorName ??
         (isSimulated
             ? 'Simulated Weather Feed'
             : ((reading?.hasUnverifiedElectricalUnits ?? false)
@@ -127,12 +128,12 @@ class WeatherMonitoringSection extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: AppTheme.bgSubtle,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.warmBeige),
+                      border: Border.all(color: AppTheme.lightSkyBlue),
                     ),
                     child: const Icon(
                       Icons.wb_sunny_outlined,
                       size: 18,
-                      color: AppTheme.deepBurgundy,
+                      color: AppTheme.primaryDarkBlue,
                     ),
                   ),
                   const SizedBox(width: 10),
